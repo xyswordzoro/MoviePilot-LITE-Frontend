@@ -1887,6 +1887,8 @@ export default {
       logBackupCountMin: '日志文件最大备份数量必须大于等于1',
       logFileFormat: '日志文件格式',
       logFileFormatHint: '设置日志文件的输出格式，用于自定义日志的显示内容',
+      rssLogEnable: '站点 RSS 日志',
+      rssLogEnableHint: '关闭后 RSS 刷新明细只记录到站点日志，主日志更清爽；错误日志仍会输出',
       dataCleanupEnable: '启用数据清理',
       dataCleanupEnableHint: '总开关关闭时将跳过定时数据清理任务',
       dataCleanupDaysRequired: '请输入清理周期',

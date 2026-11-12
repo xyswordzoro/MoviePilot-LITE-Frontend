@@ -1907,6 +1907,8 @@ export default {
       logBackupCountMin: 'Maximum number of log file backups must be greater than or equal to 1',
       logFileFormat: 'Log File Format',
       logFileFormatHint: 'Set the output format of log files to customize the displayed content of logs',
+      rssLogEnable: 'Site RSS Logs',
+      rssLogEnableHint: 'When disabled, RSS refresh details go to the site log only; error logs are still recorded',
       dataCleanupEnable: 'Enable Data Cleanup',
       dataCleanupEnableHint: 'When disabled, scheduled data cleanup tasks will be skipped',
       dataCleanupDaysRequired: 'Please enter a cleanup retention period',

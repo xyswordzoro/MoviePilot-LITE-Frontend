@@ -57,12 +57,10 @@ const SystemSettings = ref<any>({
   // 高级系统设置
   Advanced: {
     // 全局
-    AUXILIARY_AUTH_ENABLE: false,
     GLOBAL_IMAGE_CACHE: false,
     BIG_MEMORY_MODE: false,
     DB_WAL_ENABLE: false,
     AUTO_UPDATE_RESOURCE: true,
-    MOVIEPILOT_AUTO_UPDATE: false,
     DATA_CLEANUP_ENABLE: false,
     DATA_CLEANUP_MESSAGE_DAYS: 90,
     DATA_CLEANUP_DOWNLOAD_HISTORY_DAYS: 180,
@@ -70,36 +68,25 @@ const SystemSettings = ref<any>({
     DATA_CLEANUP_TRANSFER_HISTORY_DAYS: 365 * 3,
     // 媒体
     RECOGNIZE_PLUGIN_FIRST: false,
-    MEDIA_RECOGNIZE_SHARE: true,
     TMDB_API_DOMAIN: null,
     TMDB_API_KEY: null,
     TMDB_IMAGE_DOMAIN: null,
     TMDB_LOCALE: null,
-    META_CACHE_EXPIRE: 0,
     SCRAP_FOLLOW_TMDB: true,
     FANART_ENABLE: false,
     FANART_LANG: 'zh,en',
-    TMDB_SCRAP_ORIGINAL_IMAGE: null,
     // 网络
     PROXY_HOST: null,
     GITHUB_PROXY: null,
     PIP_PROXY: null,
-    DOH_ENABLE: false,
-    DOH_RESOLVERS: null,
-    DOH_DOMAINS: null,
-    SECURITY_IMAGE_DOMAINS: [],
-    IMAGE_PROXY_ALLOWED_PRIVATE_RANGES: [],
     // 日志
     DEBUG: false,
     LOG_LEVEL: 'INFO',
     LOG_MAX_FILE_SIZE: '5',
     LOG_BACKUP_COUNT: '3',
-    LOG_FILE_FORMAT: '【%(levelname)s】%(asctime)s - %(message)s',
+    RSS_LOG_ENABLE: true,
     // 实验室
-    PLUGIN_AUTO_RELOAD: false,
-    PLUGIN_LOCAL_REPO_PATHS: '',
     RUST_ACCEL: false,
-    ENCODING_DETECTION_PERFORMANCE_MODE: true,
     TRANSFER_THREADS: 1,
   },
 })
@@ -221,33 +208,6 @@ const dataCleanupFieldRules = [
   (v: any) => v === 0 || !!v || t('setting.system.dataCleanupDaysRequired'),
   (v: any) => v >= 0 || t('setting.system.dataCleanupDaysMin'),
 ]
-
-// 安全域名添加变量
-const newSecurityDomain = ref('')
-// 图片代理允许非公网网段添加变量
-const newImageProxyAllowedPrivateRange = ref('')
-
-// 添加安全域名
-function addSecurityDomain() {
-  if (
-    newSecurityDomain.value &&
-    !SystemSettings.value.Advanced.SECURITY_IMAGE_DOMAINS.includes(newSecurityDomain.value)
-  ) {
-    SystemSettings.value.Advanced.SECURITY_IMAGE_DOMAINS.push(newSecurityDomain.value)
-    newSecurityDomain.value = ''
-  }
-}
-
-// 添加图片代理允许访问的非公网网段
-function addImageProxyAllowedPrivateRange() {
-  if (
-    newImageProxyAllowedPrivateRange.value &&
-    !SystemSettings.value.Advanced.IMAGE_PROXY_ALLOWED_PRIVATE_RANGES.includes(newImageProxyAllowedPrivateRange.value)
-  ) {
-    SystemSettings.value.Advanced.IMAGE_PROXY_ALLOWED_PRIVATE_RANGES.push(newImageProxyAllowedPrivateRange.value)
-    newImageProxyAllowedPrivateRange.value = ''
-  }
-}
 
 // 调用API查询下载器设置
 async function loadDownloaderSetting() {
@@ -372,7 +332,6 @@ async function saveBasicSettings() {
 // 保存高级设置
 async function saveAdvancedSettings() {
   if (!rustAccelAvailable.value) SystemSettings.value.Advanced.RUST_ACCEL = false
-  cleanEmptyFields(SystemSettings.value.Advanced, ['LOG_FILE_FORMAT'])
 
   // 同时保存高级设置和刮削开关设置
   const advancedResult = await saveSystemSetting(SystemSettings.value.Advanced)
@@ -382,15 +341,6 @@ async function saveAdvancedSettings() {
     advancedDialog.value = false
     $toast.success(t('setting.system.advancedSaveSuccess'))
   }
-}
-
-// 当字段为空时，将其设置为 null 提交，以便后端恢复为默认值
-function cleanEmptyFields(settings: any, fields: string[]) {
-  fields.forEach(field => {
-    if (settings[field]?.trim?.() === '') {
-      settings[field] = null
-    }
-  })
 }
 
 // 快捷复制到剪贴板
@@ -514,16 +464,6 @@ function onMediaServerChange(mediaserver: MediaServerConf, name: string) {
   const index = mediaServers.value.findIndex(item => item.name === name)
   if (index !== -1) mediaServers.value[index] = mediaserver
 }
-
-// 添加计算属性
-const moviePilotAutoUpdate = computed({
-  get: () => {
-    return ['release', 'dev'].includes(SystemSettings.value.Advanced.MOVIEPILOT_AUTO_UPDATE)
-  },
-  set: val => {
-    SystemSettings.value.Advanced.MOVIEPILOT_AUTO_UPDATE = val ? 'release' : 'false'
-  },
-})
 
 // Fanart语言多选处理
 const fanartLanguageSelection = computed({
@@ -856,14 +796,6 @@ useSilentSettingRefresh(
               <VRow>
                 <VCol cols="12" md="6">
                   <VSwitch
-                    v-model="SystemSettings.Advanced.AUXILIARY_AUTH_ENABLE"
-                    :label="t('setting.system.auxAuthEnable')"
-                    :hint="t('setting.system.auxAuthEnableHint')"
-                    persistent-hint
-                  />
-                </VCol>
-                <VCol cols="12" md="6">
-                  <VSwitch
                     v-model="SystemSettings.Advanced.GLOBAL_IMAGE_CACHE"
                     :label="t('setting.system.globalImageCache')"
                     :hint="t('setting.system.globalImageCacheHint')"
@@ -883,14 +815,6 @@ useSilentSettingRefresh(
                     v-model="SystemSettings.Advanced.DB_WAL_ENABLE"
                     :label="t('setting.system.dbWalEnable')"
                     :hint="t('setting.system.dbWalEnableHint')"
-                    persistent-hint
-                  />
-                </VCol>
-                <VCol cols="12" md="6">
-                  <VSwitch
-                    v-model="moviePilotAutoUpdate"
-                    :label="t('setting.system.moviePilotAutoUpdate')"
-                    :hint="t('setting.system.moviePilotAutoUpdateHint')"
                     persistent-hint
                   />
                 </VCol>
@@ -954,22 +878,6 @@ useSilentSettingRefresh(
                     prepend-inner-icon="mdi-translate"
                   />
                 </VCol>
-                <VCol cols="12" md="6">
-                  <VTextField
-                    v-model="SystemSettings.Advanced.META_CACHE_EXPIRE"
-                    :label="t('setting.system.metaCacheExpire')"
-                    :hint="t('setting.system.metaCacheExpireHint')"
-                    persistent-hint
-                    min="0"
-                    type="number"
-                    :suffix="t('setting.system.hour')"
-                    :rules="[
-                      (v: any) => v === 0 || !!v || t('setting.system.metaCacheExpireRequired'),
-                      (v: any) => v >= 0 || t('setting.system.metaCacheExpireMin'),
-                    ]"
-                    prepend-inner-icon="mdi-timer"
-                  />
-                </VCol>
               </VRow>
               <VRow>
                 <VCol cols="12" md="6">
@@ -980,14 +888,6 @@ useSilentSettingRefresh(
                     persistent-hint
                   />
                 </VCol>
-                <VCol cols="12" md="6">
-                  <VSwitch
-                    v-model="SystemSettings.Advanced.TMDB_SCRAP_ORIGINAL_IMAGE"
-                    :label="t('setting.system.scrapOriginalImage')"
-                    :hint="t('setting.system.scrapOriginalImageHint')"
-                    persistent-hint
-                  />
-                </VCol>
               </VRow>
               <VRow>
                 <VCol cols="12" md="6">
@@ -995,14 +895,6 @@ useSilentSettingRefresh(
                     v-model="SystemSettings.Advanced.RECOGNIZE_PLUGIN_FIRST"
                     :label="t('setting.system.recognizePluginFirst')"
                     :hint="t('setting.system.recognizePluginFirstHint')"
-                    persistent-hint
-                  />
-                </VCol>
-                <VCol cols="12" md="6">
-                  <VSwitch
-                    v-model="SystemSettings.Advanced.MEDIA_RECOGNIZE_SHARE"
-                    :label="t('setting.system.mediaRecognizeShare')"
-                    :hint="t('setting.system.mediaRecognizeShareHint')"
                     persistent-hint
                   />
                 </VCol>
@@ -1144,123 +1036,6 @@ useSilentSettingRefresh(
                   />
                 </VCol>
               </VRow>
-              <VRow>
-                <VCol cols="12" md="6">
-                  <VSwitch
-                    v-model="SystemSettings.Advanced.DOH_ENABLE"
-                    :label="t('setting.system.dohEnable')"
-                    :hint="t('setting.system.dohEnableHint')"
-                    persistent-hint
-                  />
-                </VCol>
-                <VCol cols="12" v-show="SystemSettings.Advanced.DOH_ENABLE">
-                  <VTextarea
-                    v-model="SystemSettings.Advanced.DOH_RESOLVERS"
-                    :label="t('setting.system.dohResolvers')"
-                    :placeholder="t('setting.system.dohResolversPlaceholder')"
-                    :hint="t('setting.system.dohResolversHint')"
-                    persistent-hint
-                    prepend-inner-icon="mdi-dns"
-                  />
-                </VCol>
-                <VCol cols="12" v-show="SystemSettings.Advanced.DOH_ENABLE">
-                  <VTextarea
-                    v-model="SystemSettings.Advanced.DOH_DOMAINS"
-                    :label="t('setting.system.dohDomains')"
-                    :placeholder="t('setting.system.dohDomainsPlaceholder')"
-                    :hint="t('setting.system.dohDomainsHint')"
-                    persistent-hint
-                    prepend-inner-icon="mdi-domain"
-                  />
-                </VCol>
-              </VRow>
-              <VRow>
-                <VCol cols="12">
-                  <VExpansionPanels>
-                    <VExpansionPanel>
-                      <VExpansionPanelTitle class="text-lg">
-                        <template #default>
-                          <VIcon icon="mdi-shield-check" class="me-2" />
-                          {{ t('setting.system.securityImageDomains') }}
-                        </template>
-                      </VExpansionPanelTitle>
-                      <VExpansionPanelText>
-                        <div class="d-flex flex-wrap gap-2 mb-3">
-                          <VChip
-                            v-for="(domain, index) in SystemSettings.Advanced.SECURITY_IMAGE_DOMAINS"
-                            :key="index"
-                            closable
-                            @click:close="SystemSettings.Advanced.SECURITY_IMAGE_DOMAINS.splice(index, 1)"
-                          >
-                            {{ domain }}
-                          </VChip>
-                          <VChip v-if="SystemSettings.Advanced.SECURITY_IMAGE_DOMAINS.length === 0" color="warning">
-                            {{ t('setting.system.noSecurityImageDomains') }}
-                          </VChip>
-                        </div>
-                        <div class="d-flex align-center gap-2">
-                          <VTextField
-                            v-model="newSecurityDomain"
-                            :placeholder="t('setting.system.securityImageDomainAdd')"
-                            hide-details
-                            density="compact"
-                            prepend-inner-icon="mdi-shield-check"
-                          >
-                            <template #append>
-                              <VBtn icon color="primary" @click="addSecurityDomain" :disabled="!newSecurityDomain">
-                                <VIcon icon="mdi-plus" />
-                              </VBtn>
-                            </template>
-                          </VTextField>
-                        </div>
-                        <VDivider class="my-4" />
-                        <div class="text-subtitle-2 mb-1">
-                          {{ t('setting.system.imageProxyAllowedPrivateRanges') }}
-                        </div>
-                        <div class="text-caption text-medium-emphasis mb-3">
-                          {{ t('setting.system.imageProxyAllowedPrivateRangesHint') }}
-                        </div>
-                        <div class="d-flex flex-wrap gap-2 mb-3">
-                          <VChip
-                            v-for="(range, index) in SystemSettings.Advanced.IMAGE_PROXY_ALLOWED_PRIVATE_RANGES"
-                            :key="index"
-                            closable
-                            @click:close="SystemSettings.Advanced.IMAGE_PROXY_ALLOWED_PRIVATE_RANGES.splice(index, 1)"
-                          >
-                            {{ range }}
-                          </VChip>
-                          <VChip
-                            v-if="SystemSettings.Advanced.IMAGE_PROXY_ALLOWED_PRIVATE_RANGES.length === 0"
-                            color="warning"
-                          >
-                            {{ t('setting.system.noImageProxyAllowedPrivateRanges') }}
-                          </VChip>
-                        </div>
-                        <div class="d-flex align-center gap-2">
-                          <VTextField
-                            v-model="newImageProxyAllowedPrivateRange"
-                            :placeholder="t('setting.system.imageProxyAllowedPrivateRangeAdd')"
-                            hide-details
-                            density="compact"
-                            prepend-inner-icon="mdi-ip-network"
-                          >
-                            <template #append>
-                              <VBtn
-                                icon
-                                color="primary"
-                                @click="addImageProxyAllowedPrivateRange"
-                                :disabled="!newImageProxyAllowedPrivateRange"
-                              >
-                                <VIcon icon="mdi-plus" />
-                              </VBtn>
-                            </template>
-                          </VTextField>
-                        </div>
-                      </VExpansionPanelText>
-                    </VExpansionPanel>
-                  </VExpansionPanels>
-                </VCol>
-              </VRow>
             </div>
           </VWindowItem>
           <VWindowItem value="data">
@@ -1384,13 +1159,12 @@ useSilentSettingRefresh(
                     prepend-inner-icon="mdi-backup-restore"
                   />
                 </VCol>
-                <VCol cols="12">
-                  <VTextField
-                    v-model="SystemSettings.Advanced.LOG_FILE_FORMAT"
-                    :label="t('setting.system.logFileFormat')"
-                    :hint="t('setting.system.logFileFormatHint')"
+                <VCol cols="12" md="6">
+                  <VSwitch
+                    v-model="SystemSettings.Advanced.RSS_LOG_ENABLE"
+                    :label="t('setting.system.rssLogEnable')"
+                    :hint="t('setting.system.rssLogEnableHint')"
                     persistent-hint
-                    prepend-inner-icon="mdi-format-text"
                   />
                 </VCol>
               </VRow>
@@ -1399,15 +1173,6 @@ useSilentSettingRefresh(
           <VWindowItem value="dev">
             <div>
               <VRow>
-                <VCol cols="12" md="6">
-                  <VTextField
-                    v-model="SystemSettings.Advanced.PLUGIN_LOCAL_REPO_PATHS"
-                    :label="t('setting.system.pluginLocalRepoPaths')"
-                    :hint="t('setting.system.pluginLocalRepoPathsHint')"
-                    persistent-hint
-                    prepend-inner-icon="mdi-folder"
-                  />
-                </VCol>
                 <VCol cols="12" md="6">
                   <VTextField
                     v-model.number="SystemSettings.Advanced.TRANSFER_THREADS"
@@ -1421,22 +1186,6 @@ useSilentSettingRefresh(
                 </VCol>
               </VRow>
               <VRow>
-                <VCol cols="12" md="6">
-                  <VSwitch
-                    v-model="SystemSettings.Advanced.PLUGIN_AUTO_RELOAD"
-                    :label="t('setting.system.pluginAutoReload')"
-                    :hint="t('setting.system.pluginAutoReloadHint')"
-                    persistent-hint
-                  />
-                </VCol>
-                <VCol cols="12" md="6">
-                  <VSwitch
-                    v-model="SystemSettings.Advanced.ENCODING_DETECTION_PERFORMANCE_MODE"
-                    :label="t('setting.system.encodingDetectionPerformanceMode')"
-                    :hint="t('setting.system.encodingDetectionPerformanceModeHint')"
-                    persistent-hint
-                  />
-                </VCol>
                 <VCol cols="12" md="6">
                   <VSwitch
                     v-model="SystemSettings.Advanced.RUST_ACCEL"
