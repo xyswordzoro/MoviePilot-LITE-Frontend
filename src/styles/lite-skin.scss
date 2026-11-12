@@ -1,0 +1,138 @@
+/* MoviePilot-Lite 轻量皮肤：ACRU 风格平面化材质（亮色主题）
+   注意：所有选择器只使用一层 html 作用域，避免嵌套出 html html 无法匹配 */
+
+html[data-theme='light'] {
+  // 页面底色
+  .layout-wrapper,
+  .page-content-container,
+  .v-main {
+    background: #f6f6f8 !important;
+  }
+
+  .v-application {
+    background: #f6f6f8 !important;
+  }
+
+  // 侧边栏：白底细边
+  .layout-vertical-nav {
+    background: #ffffff !important;
+    background-image: none !important;
+    box-shadow: none !important;
+    border-inline-end: 1px solid #e9e9ee !important;
+  }
+
+  .layout-vertical-nav::before {
+    background: #ffffff !important;
+    background-image: none !important;
+    box-shadow: none !important;
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+    border-inline-end: 1px solid #e9e9ee !important;
+  }
+
+  // 当前菜单项：淡紫底胶囊（覆盖原紫色渐变），文字对齐沿用原导航结构
+  .layout-vertical-nav .nav-link > a.router-link-exact-active,
+  .layout-vertical-nav .nav-link > a.router-link-active {
+    background: #f1ecff !important;
+    background-image: none !important;
+    color: #6a3ff0 !important;
+    border-radius: 9px !important;
+    box-shadow: none !important;
+  }
+
+  .layout-vertical-nav .nav-link > a.router-link-exact-active .nav-item-icon,
+  .layout-vertical-nav .nav-link > a.router-link-active .nav-item-icon,
+  .layout-vertical-nav .nav-link > a.router-link-exact-active .nav-item-title,
+  .layout-vertical-nav .nav-link > a.router-link-active .nav-item-title {
+    color: #6a3ff0 !important;
+  }
+
+  // 内容区卡片：无重投影（保留细边）
+  .v-main .v-card {
+    box-shadow: none !important;
+  }
+
+  // 顶栏：紧凑布局（搜索框收窄、小按钮、小头像），胶囊与按钮透明底
+  .layout-navbar {
+    background: transparent !important;
+    background-image: none !important;
+    box-shadow: none !important;
+    border-color: #e9e9ee !important;
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+  }
+
+  .search-desktop-activator {
+    inline-size: 300px !important;
+    flex: none !important;
+  }
+
+  .search-desktop-activator .search-input-wrapper {
+    block-size: 36px !important;
+    border: 1px solid #e9e9ee !important;
+    border-radius: 9px !important;
+    background: #ffffff !important;
+    box-shadow: none !important;
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+  }
+
+  .search-desktop-activator .search-input-icon {
+    font-size: 18px !important;
+    color: #a2a6b0 !important;
+  }
+
+  .theme-navbar-actions {
+    gap: 8px !important;
+  }
+
+  .theme-navbar-actions .v-btn {
+    inline-size: 34px !important;
+    block-size: 34px !important;
+    border: 1px solid #e9e9ee !important;
+    border-radius: 9px !important;
+    background: #ffffff !important;
+    background-color: #ffffff !important;
+    box-shadow: none !important;
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+  }
+
+  // Vuetify 按钮的内层填充层，统一为白底
+  .theme-navbar-actions .v-btn__underlay,
+  .theme-navbar-actions .v-btn__overlay {
+    background: transparent !important;
+    background-color: transparent !important;
+  }
+
+  .theme-navbar-actions .v-avatar {
+    inline-size: 34px !important;
+    block-size: 34px !important;
+    border: 1px solid #e9e9ee !important;
+  }
+
+  // 设定页彩色卡片（存储/目录/下载器等）：灰底 tonal → 白底细边，保留品牌色左条纹
+  .v-card--variant-tonal.app-card-colorful {
+    background: #ffffff !important;
+    background-image: none !important;
+    border: 1px solid #e9e9ee !important;
+    box-shadow: none !important;
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+  }
+
+  .v-card--variant-tonal.app-card-colorful::before {
+    inline-size: 3px !important;
+    opacity: 0.55 !important;
+  }
+
+  // Vuetify tonal 卡片的填充层，灰色底的真正来源
+  .v-card--variant-tonal.app-card-colorful .v-card__underlay {
+    background: transparent !important;
+    background-color: transparent !important;
+  }
+
+  .v-card--variant-tonal.app-card-colorful:hover {
+    border-color: rgba(var(--app-card-accent-rgb), 0.45) !important;
+  }
+}
