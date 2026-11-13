@@ -136,3 +136,145 @@ html[data-theme='light'] {
     border-color: rgba(var(--app-card-accent-rgb), 0.45) !important;
   }
 }
+
+
+/* ============================================================
+   LITE 暗色皮肤（夜间模式）：延续亮色版的扁平语言
+   —— 深灰底、细边框、柔和紫色胶囊，去掉 NEO 的紫色渐变与光晕
+   ============================================================ */
+
+html[data-theme='dark'] {
+  // 页面底色
+  .layout-wrapper,
+  .page-content-container,
+  .v-main {
+    background: #161619 !important;
+  }
+
+  .v-application {
+    background: #161619 !important;
+  }
+
+  // 侧边栏：深灰底细边，去掉顶部紫色光晕
+  .layout-vertical-nav {
+    background: #1b1b20 !important;
+    background-image: none !important;
+    box-shadow: none !important;
+    border-inline-end: 1px solid #26262c !important;
+  }
+
+  .layout-vertical-nav::before {
+    background: #1b1b20 !important;
+    background-image: none !important;
+    box-shadow: none !important;
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+    border-inline-end: 1px solid #26262c !important;
+  }
+
+  // 当前菜单项：柔和紫色胶囊
+  .layout-vertical-nav .nav-link > a.router-link-exact-active,
+  .layout-vertical-nav .nav-link > a.router-link-active {
+    background: rgba(167, 139, 250, 0.14) !important;
+    background-image: none !important;
+    color: #c9b8ff !important;
+    border-radius: 9px !important;
+    box-shadow: none !important;
+  }
+
+  .layout-vertical-nav .nav-link > a.router-link-exact-active .nav-item-icon,
+  .layout-vertical-nav .nav-link > a.router-link-active .nav-item-icon,
+  .layout-vertical-nav .nav-link > a.router-link-exact-active .nav-item-title,
+  .layout-vertical-nav .nav-link > a.router-link-active .nav-item-title {
+    color: #c9b8ff !important;
+  }
+
+  // 内容区卡片：去阴影、加细边
+  .v-main .v-card {
+    box-shadow: none !important;
+    border: 1px solid #2a2b32 !important;
+    background-color: #1d1e23 !important;
+  }
+
+  // 顶栏
+  .layout-navbar {
+    background: transparent !important;
+    background-image: none !important;
+    box-shadow: none !important;
+    border-color: #26262c !important;
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+  }
+
+  .search-desktop-activator {
+    inline-size: 300px !important;
+    flex: none !important;
+  }
+
+  .search-desktop-activator .search-input-wrapper {
+    block-size: 36px !important;
+    border: 1px solid #2a2b32 !important;
+    border-radius: 9px !important;
+    background: #1d1e23 !important;
+    box-shadow: none !important;
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+  }
+
+  .search-desktop-activator .search-input-icon {
+    font-size: 18px !important;
+    color: #6f7280 !important;
+  }
+
+  .theme-navbar-actions {
+    gap: 8px !important;
+  }
+
+  .theme-navbar-actions .v-btn {
+    inline-size: 34px !important;
+    block-size: 34px !important;
+    border: 1px solid #2a2b32 !important;
+    border-radius: 9px !important;
+    background: #1d1e23 !important;
+    background-color: #1d1e23 !important;
+    box-shadow: none !important;
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+  }
+
+  .theme-navbar-actions .v-btn__underlay,
+  .theme-navbar-actions .v-btn__overlay {
+    background: transparent !important;
+    background-color: transparent !important;
+  }
+
+  .theme-navbar-actions .v-avatar {
+    inline-size: 34px !important;
+    block-size: 34px !important;
+    border: 1px solid #2a2b32 !important;
+  }
+
+  // 设定页彩色卡片：深灰底细边，保留品牌色左条纹
+  .v-card--variant-tonal.app-card-colorful {
+    background: #1d1e23 !important;
+    background-image: none !important;
+    border: 1px solid #2a2b32 !important;
+    box-shadow: none !important;
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+  }
+
+  .v-card--variant-tonal.app-card-colorful::before {
+    inline-size: 3px !important;
+    opacity: 0.55 !important;
+  }
+
+  .v-card--variant-tonal.app-card-colorful .v-card__underlay {
+    background: transparent !important;
+    background-color: transparent !important;
+  }
+
+  .v-card--variant-tonal.app-card-colorful:hover {
+    border-color: rgba(var(--app-card-accent-rgb), 0.45) !important;
+  }
+}
