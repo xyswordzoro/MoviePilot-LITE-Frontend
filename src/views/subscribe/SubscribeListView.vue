@@ -289,9 +289,19 @@ function getSubProgress(item: Subscribe) {
   return { done, total, pct }
 }
 
-function getSubPoster(item: Subscribe) {
-  if (!item.poster) return ''
-  return `${import.meta.env.VITE_API_BASE_URL}system/img/0?imgurl=${encodeURIComponent(item.poster)}`
+function getSubBackdrop(item: Subscribe) {
+  if (!item.backdrop) return ''
+  return `${import.meta.env.VITE_API_BASE_URL}system/img/0?imgurl=${encodeURIComponent(item.backdrop)}`
+}
+
+function getTimeAgo(date?: string) {
+  if (!date) return ''
+  const ts = Date.parse(date) || Date.parse(date.replace(/-/g, '/'))
+  if (Number.isNaN(ts)) return ''
+  const diffDays = Math.floor((Date.now() - ts) / 86400000)
+  if (diffDays === 0) return '今天'
+  if (diffDays === 1) return '1 天前'
+  return `${diffDays} 天前`
 }
 
 function formatSeasonLabel(season?: number) {
@@ -650,33 +660,23 @@ defineExpose({
           :style="{ '--cat-color': group.name === '动漫' ? 'var(--v-theme-primary)' : 'rgb(96,165,250)' }"
           @click="sub.page_open = true"
         >
-          <div class="sub-card-poster-bg" :style="{ backgroundImage: `url('${getSubPoster(item)}')` }"></div>
-          <div class="sub-card-overlay"></div>
-          <div class="sub-card-thumb" v-if="item.poster">
-            <img :src="getSubPoster(item)" @error="e => (e.target as HTMLElement).style.display = 'none'">
+          <div class="sub-card-backdrop" :style="{ backgroundImage: `url('${getSubBackdrop(item)}')` }"></div>
+          <div class="sub-card-shade"></div>
+          <span class="sub-card-year-badge">{{ item.year }}</span>
+          <div class="sub-card-text">
+            <div class="sub-card-title">{{ item.name }} <span class="sub-card-season">{{ formatSeasonLabel(item.season) }}</span></div>
+            <div class="sub-card-ep">S{{ item.season }}:E{{ getSubProgress(item).done }}</div>
           </div>
-          <span
-            class="sub-card-badge"
-            :class="getSubDone(item) ? 'sub-card-badge--done' : 'sub-card-badge--active'"
-          >
-            {{ getSubDone(item) ? t('subscribe.completed') : t('subscribe.subscribing') }}
-          </span>
-          <div class="sub-card-info">
-            <div class="sub-card-title-row">
-              <span class="sub-card-year">{{ item.year }}</span>
-              <span class="sub-card-title">{{ item.name }}</span>
-              <span class="sub-card-season">{{ formatSeasonLabel(item.season) }}</span>
-            </div>
-            <div class="sub-card-meta">
-              <span class="sub-card-meta-item">
-                <VIcon icon="mdi-progress-clock" size="13" />
-                <span class="sub-card-progress-num">{{ getSubProgress(item).done }} / {{ getSubProgress(item).total }}</span>
-              </span>
-              <span class="sub-card-meta-item">
-                <VIcon icon="mdi-account" size="13" />
-                {{ item.username || 'admin' }}
-              </span>
-            </div>
+          <div class="sub-card-bottom">
+            <span class="sub-card-meta-item">
+              <VIcon icon="mdi-progress-clock" size="14" />
+              <span class="sub-card-progress-num">{{ getSubProgress(item).done }} / {{ getSubProgress(item).total }}</span>
+            </span>
+            <span class="sub-card-meta-item">
+              <VIcon icon="mdi-account" size="14" />
+              {{ item.username || 'admin' }}
+            </span>
+            <span class="sub-card-time-ago">{{ getTimeAgo(item.last_update) }}</span>
           </div>
           <div class="sub-card-progress"><div class="sub-card-progress-fill" :style="{ width: getSubProgress(item).pct + '%' }"></div></div>
         </div>
@@ -750,13 +750,13 @@ defineExpose({
 
 .sub-card-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
-  gap: 14px;
+  grid-template-columns: repeat(auto-fill, minmax(380px, 1fr));
+  gap: 16px;
 }
 
 .sub-group-card {
   position: relative;
-  border-radius: 12px;
+  border-radius: 14px;
   overflow: hidden;
   aspect-ratio: 16 / 9;
   background: rgb(var(--v-theme-surface));
@@ -765,118 +765,101 @@ defineExpose({
   transition: transform 0.2s, border-color 0.2s;
 }
 .sub-group-card:hover {
-  transform: translateY(-2px);
-  border-color: rgba(var(--cat-color, var(--v-theme-primary)), 0.45);
+  transform: translateY(-3px);
+  border-color: rgba(139, 92, 246, 0.4);
 }
 
-.sub-card-poster-bg {
+.sub-card-backdrop {
   position: absolute;
   inset: 0;
   background-size: cover;
-  background-position: center top;
-  filter: brightness(0.35);
+  background-position: center;
   z-index: 0;
 }
 
-.sub-card-overlay {
+.sub-card-shade {
   position: absolute;
   inset: 0;
-  background: linear-gradient(180deg, rgba(0,0,0,0.15) 0%, rgba(0,0,0,0.35) 45%, rgba(0,0,0,0.75) 100%);
   z-index: 1;
+  background:
+    linear-gradient(90deg, rgba(0,0,0,0.55) 0%, rgba(0,0,0,0.2) 40%, rgba(0,0,0,0.05) 70%, rgba(0,0,0,0.15) 100%),
+    linear-gradient(0deg, rgba(0,0,0,0.45) 0%, rgba(0,0,0,0.0) 40%);
 }
 
-.sub-card-thumb {
+.sub-card-year-badge {
   position: absolute;
-  left: 10px;
-  top: 10px;
-  width: 52px;
-  height: 78px;
-  border-radius: 6px;
-  overflow: hidden;
   z-index: 2;
-  border: 1px solid rgba(255,255,255,0.15);
-}
-.sub-card-thumb img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-
-.sub-card-badge {
-  position: absolute;
-  top: 8px;
-  right: 8px;
-  z-index: 3;
-  font-size: 10px;
-  padding: 2px 7px;
-  border-radius: 999px;
+  left: 16px;
+  top: 14px;
+  padding: 3px 10px;
+  border-radius: 6px;
+  background: rgba(0,0,0,0.5);
+  color: rgba(255,255,255,0.85);
+  font-size: 13px;
   font-weight: 600;
 }
-.sub-card-badge--completed {
-  background: rgba(34,197,94,0.15);
-  color: #4ade80;
-  border: 1px solid rgba(34,197,94,0.3);
-}
-.sub-card-badge--active {
-  background: rgba(59,130,246,0.15);
-  color: #60a5fa;
-  border: 1px solid rgba(59,130,246,0.3);
-}
 
-.sub-card-info {
+.sub-card-text {
   position: absolute;
-  inset: 0;
   z-index: 2;
-  padding: 12px 14px 10px 74px;
+  left: 16px;
+  top: 46px;
   display: flex;
   flex-direction: column;
-  justify-content: flex-end;
   gap: 6px;
 }
 
-.sub-card-title-row {
-  display: flex;
-  align-items: baseline;
-  gap: 6px;
-}
-.sub-card-year {
-  font-size: 11px;
-  color: rgba(255,255,255,0.5);
-}
 .sub-card-title {
-  font-size: 14px;
-  font-weight: 700;
+  font-size: 22px;
+  font-weight: 800;
   color: #fff;
-  text-shadow: 0 1px 3px rgba(0,0,0,0.5);
+  text-shadow: 0 2px 6px rgba(0,0,0,0.6);
+  letter-spacing: 0.5px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .sub-card-season {
-  font-size: 11px;
-  color: rgba(255,255,255,0.65);
-  flex-shrink: 0;
+  font-weight: 700;
+  color: rgba(255,255,255,0.9);
 }
 
-.sub-card-meta {
+.sub-card-ep {
+  font-size: 14px;
+  color: rgba(255,255,255,0.7);
+  text-shadow: 0 1px 3px rgba(0,0,0,0.4);
+}
+
+.sub-card-bottom {
+  position: absolute;
+  z-index: 2;
+  bottom: 10px;
+  left: 16px;
+  right: 16px;
   display: flex;
   align-items: center;
-  gap: 10px;
-  font-size: 12px;
-  color: rgba(255,255,255,0.75);
+  gap: 14px;
+  font-size: 13px;
+  color: rgba(255,255,255,0.85);
 }
 .sub-card-meta-item {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 5px;
 }
 .sub-card-meta-item svg {
-  width: 13px;
-  height: 13px;
+  width: 15px;
+  height: 15px;
 }
 .sub-card-progress-num {
   font-weight: 600;
   color: #fff;
+  text-shadow: 0 1px 3px rgba(0,0,0,0.4);
+}
+.sub-card-time-ago {
+  margin-left: auto;
+  color: rgba(255,255,255,0.55);
+  font-size: 12px;
 }
 
 .sub-card-progress {
@@ -891,7 +874,6 @@ defineExpose({
 .sub-card-progress-fill {
   height: 100%;
   background: #22c55e;
-  border-radius: 0 2px 0 0;
   transition: width 0.3s;
 }
 </style>
