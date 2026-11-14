@@ -1,0 +1,5 @@
+feat(subscribe): 订阅页按分类分组 + LITE 暗色皮肤
+
+- SubscribeListView 支持按 media_category 分组渲染（动漫/电视剧）
+- 新增分组卡片设计：海报背景、进度条、状态角标
+- lite-skin.scss 新增暗色皮肤（LITE 夜间模式）

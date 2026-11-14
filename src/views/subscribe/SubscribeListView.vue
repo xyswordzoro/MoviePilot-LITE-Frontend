@@ -262,6 +262,49 @@ watch(
   { immediate: true },
 )
 
+// 按分类（动漫/电视剧）分组渲染，仅电视剧页签且存在多种分类时生效
+const groupedDisplayList = computed(() => {
+  if (props.type !== '电视剧' || canDragSort.value || isBatchMode.value) return null
+  const anime: Subscribe[] = []
+  const tv: Subscribe[] = []
+  for (const item of displayList.value) {
+    if (item.media_category === '动漫') {
+      anime.push(item)
+    } else {
+      tv.push(item)
+    }
+  }
+  if (!anime.length || !tv.length) return null
+  return [
+    { name: '动漫', items: anime },
+    { name: '电视剧', items: tv },
+  ]
+})
+
+function getSubProgress(item: Subscribe) {
+  const total = item.total_episode || 0
+  const lack = item.lack_episode || 0
+  const done = Math.max(0, total - lack)
+  const pct = total > 0 ? Math.round((done / total) * 100) : 0
+  return { done, total, pct }
+}
+
+function getSubPoster(item: Subscribe) {
+  if (!item.poster) return ''
+  return `${import.meta.env.VITE_API_BASE_URL}system/img/0?imgurl=${encodeURIComponent(item.poster)}`
+}
+
+function formatSeasonLabel(season?: number) {
+  if (!season) return ''
+  return `S${String(season).padStart(2, '0')}`
+}
+
+function getSubDone(item: Subscribe) {
+  const total = item.total_episode || 0
+  if (!total) return false
+  return (item.lack_episode || 0) === 0
+}
+
 watch(
   canSortContext,
   canSort => {
@@ -593,8 +636,56 @@ defineExpose({
     </div>
   </VAlert>
 
+  <template v-if="groupedDisplayList">
+    <div v-for="group in groupedDisplayList" :key="group.name" class="px-2">
+      <div class="sub-group-header d-flex align-baseline gap-2 pb-2 mb-3">
+        <span class="sub-group-name">{{ group.name }}</span>
+        <span class="sub-group-count text-medium-emphasis">{{ group.items.length }} 部在追</span>
+      </div>
+      <div class="sub-card-grid mb-6">
+        <div
+          v-for="item in group.items"
+          :key="item.id"
+          class="sub-group-card"
+          :style="{ '--cat-color': group.name === '动漫' ? 'var(--v-theme-primary)' : 'rgb(96,165,250)' }"
+          @click="sub.page_open = true"
+        >
+          <div class="sub-card-poster-bg" :style="{ backgroundImage: `url('${getSubPoster(item)}')` }"></div>
+          <div class="sub-card-overlay"></div>
+          <div class="sub-card-thumb" v-if="item.poster">
+            <img :src="getSubPoster(item)" @error="e => (e.target as HTMLElement).style.display = 'none'">
+          </div>
+          <span
+            class="sub-card-badge"
+            :class="getSubDone(item) ? 'sub-card-badge--done' : 'sub-card-badge--active'"
+          >
+            {{ getSubDone(item) ? t('subscribe.completed') : t('subscribe.subscribing') }}
+          </span>
+          <div class="sub-card-info">
+            <div class="sub-card-title-row">
+              <span class="sub-card-year">{{ item.year }}</span>
+              <span class="sub-card-title">{{ item.name }}</span>
+              <span class="sub-card-season">{{ formatSeasonLabel(item.season) }}</span>
+            </div>
+            <div class="sub-card-meta">
+              <span class="sub-card-meta-item">
+                <VIcon icon="mdi-progress-clock" size="13" />
+                <span class="sub-card-progress-num">{{ getSubProgress(item).done }} / {{ getSubProgress(item).total }}</span>
+              </span>
+              <span class="sub-card-meta-item">
+                <VIcon icon="mdi-account" size="13" />
+                {{ item.username || 'admin' }}
+              </span>
+            </div>
+          </div>
+          <div class="sub-card-progress"><div class="sub-card-progress-fill" :style="{ width: getSubProgress(item).pct + '%' }"></div></div>
+        </div>
+      </div>
+    </div>
+  </template>
+
   <draggable
-    v-if="displayList.length > 0 && canDragSort"
+    v-else-if="displayList.length > 0 && canDragSort"
     v-model="displayList"
     @end="saveSubscribeOrder"
     item-key="id"
@@ -644,3 +735,163 @@ defineExpose({
     :error-description="errorDescription"
   />
 </template>
+
+<style scoped>
+.sub-group-header {
+  border-bottom: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
+}
+.sub-group-name {
+  font-size: 16px;
+  font-weight: 700;
+}
+.sub-group-count {
+  font-size: 13px;
+}
+
+.sub-card-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 14px;
+}
+
+.sub-group-card {
+  position: relative;
+  border-radius: 12px;
+  overflow: hidden;
+  aspect-ratio: 16 / 9;
+  background: rgb(var(--v-theme-surface));
+  border: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
+  cursor: pointer;
+  transition: transform 0.2s, border-color 0.2s;
+}
+.sub-group-card:hover {
+  transform: translateY(-2px);
+  border-color: rgba(var(--cat-color, var(--v-theme-primary)), 0.45);
+}
+
+.sub-card-poster-bg {
+  position: absolute;
+  inset: 0;
+  background-size: cover;
+  background-position: center top;
+  filter: brightness(0.35);
+  z-index: 0;
+}
+
+.sub-card-overlay {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, rgba(0,0,0,0.15) 0%, rgba(0,0,0,0.35) 45%, rgba(0,0,0,0.75) 100%);
+  z-index: 1;
+}
+
+.sub-card-thumb {
+  position: absolute;
+  left: 10px;
+  top: 10px;
+  width: 52px;
+  height: 78px;
+  border-radius: 6px;
+  overflow: hidden;
+  z-index: 2;
+  border: 1px solid rgba(255,255,255,0.15);
+}
+.sub-card-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.sub-card-badge {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 3;
+  font-size: 10px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-weight: 600;
+}
+.sub-card-badge--completed {
+  background: rgba(34,197,94,0.15);
+  color: #4ade80;
+  border: 1px solid rgba(34,197,94,0.3);
+}
+.sub-card-badge--active {
+  background: rgba(59,130,246,0.15);
+  color: #60a5fa;
+  border: 1px solid rgba(59,130,246,0.3);
+}
+
+.sub-card-info {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  padding: 12px 14px 10px 74px;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.sub-card-title-row {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+.sub-card-year {
+  font-size: 11px;
+  color: rgba(255,255,255,0.5);
+}
+.sub-card-title {
+  font-size: 14px;
+  font-weight: 700;
+  color: #fff;
+  text-shadow: 0 1px 3px rgba(0,0,0,0.5);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sub-card-season {
+  font-size: 11px;
+  color: rgba(255,255,255,0.65);
+  flex-shrink: 0;
+}
+
+.sub-card-meta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 12px;
+  color: rgba(255,255,255,0.75);
+}
+.sub-card-meta-item {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.sub-card-meta-item svg {
+  width: 13px;
+  height: 13px;
+}
+.sub-card-progress-num {
+  font-weight: 600;
+  color: #fff;
+}
+
+.sub-card-progress {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  height: 3px;
+  background: rgba(255,255,255,0.08);
+  z-index: 3;
+}
+.sub-card-progress-fill {
+  height: 100%;
+  background: #22c55e;
+  border-radius: 0 2px 0 0;
+  transition: width 0.3s;
+}
+</style>
