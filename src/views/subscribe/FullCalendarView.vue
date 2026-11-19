@@ -15,7 +15,7 @@ import { openSharedDialog } from '@/composables/useSharedDialog'
 
 const ProgressDialog = defineAsyncComponent(() => import('@/components/dialog/ProgressDialog.vue'))
 
-const COLLAPSED_DAY_CARD_LIMIT = 5
+const COLLAPSED_DAY_CARD_LIMIT = 3
 const COLLAPSED_VISIBLE_CARD_LIMIT = COLLAPSED_DAY_CARD_LIMIT
 const DAY_GROUP_EVENT_PREFIX = 'calendar-day-group-'
 const ALL_MOBILE_FILTER_VALUE = '__all__'
@@ -127,9 +127,31 @@ const calendarOptions: Ref<CalendarOptions> = ref({
   eventOrder: 'start,calendarSortIndex,title',
   eventOrderStrict: true,
   views: {
-    week: {
-      titleFormat: { day: 'numeric' },
+    dayGridWeek: {
+      titleFormat: { year: 'numeric', month: 'short', day: 'numeric' },
     },
+  },
+  // 日期数字 + 今天的标签。
+  dayCellContent: (arg: any) => {
+    const wrap = document.createElement('span')
+    wrap.className = 'calendar-day-number-wrap'
+
+    const number = document.createElement('span')
+    number.className = 'calendar-day-number'
+    number.textContent = String(arg.date.getDate())
+    wrap.append(number)
+
+    if (isDateToday(arg.date)) {
+      const tag = document.createElement('span')
+      tag.className = 'calendar-today-tag'
+      tag.textContent = t('calendar.today')
+      wrap.append(tag)
+    }
+
+    return { domNodes: [wrap] }
+  },
+  datesSet: (arg: any) => {
+    activeMonth.value = new Date(arg.view.currentStart)
   },
   events: [],
 })
@@ -151,6 +173,16 @@ type MediaTypeFilterValue = 'all' | 'movie' | 'tv'
 // 当前媒体类型筛选值，桌面端和移动端共用。
 const mediaTypeFilter = ref<MediaTypeFilterValue>('all')
 
+// 桌面端视图与筛选状态。
+const calendarViewType = ref<'dayGridMonth' | 'dayGridWeek'>('dayGridMonth')
+const activeMonth = ref(new Date())
+const seriesKeyword = ref('')
+const desktopOnlyMissing = ref(false)
+const desktopHideExpired = ref(false)
+
+// 移动端每天默认展示的条目数，超出后折叠。
+const expandedMobileDateKeys = ref(new Set<string>())
+
 // 判断日历事件是否命中当前媒体类型筛选。
 function matchesMediaTypeFilter(event: CalendarEventInfo) {
   if (mediaTypeFilter.value === 'all') return true
@@ -160,12 +192,127 @@ function matchesMediaTypeFilter(event: CalendarEventInfo) {
   return mediaTypeFilter.value === 'movie' ? isMovie : !isMovie
 }
 
+// 桌面端组合筛选：媒体类型 + 剧名 + 仅未入库 + 隐藏过期。
+function matchesDesktopFilters(event: CalendarEventInfo) {
+  if (!matchesMediaTypeFilter(event)) return false
+  if (desktopOnlyMissing.value && event.libraryState === 'complete') return false
+  if (desktopHideExpired.value && isDateBeforeToday(event.start)) return false
+
+  const keyword = seriesKeyword.value.trim().toLowerCase()
+  if (keyword && !event.title.toLowerCase().includes(keyword)) return false
+
+  return true
+}
+
 // 媒体类型筛选选项，桌面端和移动端共用。
 const mediaTypeFilterOptions = computed<{ label: string; value: MediaTypeFilterValue }[]>(() => [
   { label: t('calendar.filterAll'), value: 'all' },
   { label: t('calendar.filterMovie'), value: 'movie' },
   { label: t('calendar.filterTv'), value: 'tv' },
 ])
+
+// 当前月份的集数汇总。
+const activeMonthEvents = computed(() =>
+  rawCalendarEvents.value.filter(
+    event =>
+      event.start &&
+      event.start.getFullYear() === activeMonth.value.getFullYear() &&
+      event.start.getMonth() === activeMonth.value.getMonth() &&
+      matchesMediaTypeFilter(event),
+  ),
+)
+
+const monthSummary = computed(() => {
+  let total = 0
+  let completed = 0
+
+  activeMonthEvents.value.forEach(event => {
+    const length = event.len || 1
+    total += length
+    if (event.libraryState === 'complete') completed += length
+  })
+
+  return { total, completed, pending: Math.max(total - completed, 0) }
+})
+
+const activeMonthLabel = computed(() =>
+  new Intl.DateTimeFormat(i18nLocale, { year: 'numeric', month: 'long' }).format(activeMonth.value),
+)
+
+// 右侧议程：今日更新。
+const agendaTodayEvents = computed(() =>
+  rawCalendarEvents.value.filter(event => matchesMediaTypeFilter(event) && isDateToday(event.start)),
+)
+
+// 右侧议程：未来 7 天待播，按日期分组。
+const agendaWeekGroups = computed(() => {
+  const todayStart = getTodayStart().getTime()
+  const groups = new Map<string, { date: Date; events: CalendarEventInfo[] }>()
+
+  rawCalendarEvents.value.forEach(event => {
+    if (!matchesMediaTypeFilter(event) || !event.start) return
+
+    const diffDays = Math.floor((event.start.getTime() - todayStart) / DAY_TIME)
+    if (diffDays < 1 || diffDays > 7) return
+
+    const dateKey = getDateKey(event.start)
+    if (!dateKey) return
+
+    const current = groups.get(dateKey)
+    if (current) current.events.push(event)
+    else groups.set(dateKey, { date: event.start, events: [event] })
+  })
+
+  return Array.from(groups.values()).sort((first, second) => first.date.getTime() - second.date.getTime())
+})
+
+const agendaTodayEpisodeCount = computed(() =>
+  agendaTodayEvents.value.reduce((total, event) => total + (event.len || 1), 0),
+)
+const agendaWeekEpisodeCount = computed(() =>
+  agendaWeekGroups.value.reduce(
+    (total, group) => total + group.events.reduce((sum, event) => sum + (event.len || 1), 0),
+    0,
+  ),
+)
+
+// 移动端顶部汇总。
+const mobileTodayEpisodeCount = computed(() =>
+  rawCalendarEvents.value
+    .filter(event => matchesMediaTypeFilter(event) && isDateToday(event.start))
+    .reduce((total, event) => total + (event.len || 1), 0),
+)
+const mobileWeekEpisodeCount = computed(() => {
+  const todayStart = getTodayStart().getTime()
+
+  return rawCalendarEvents.value
+    .filter(event => {
+      if (!matchesMediaTypeFilter(event) || !event.start) return false
+      const diffDays = Math.floor((event.start.getTime() - todayStart) / DAY_TIME)
+      return diffDays >= 0 && diffDays <= 7
+    })
+    .reduce((total, event) => total + (event.len || 1), 0)
+})
+
+// 格式化右侧议程日期。
+function formatAgendaDate(date: Date) {
+  return new Intl.DateTimeFormat(i18nLocale, { month: 'numeric', day: 'numeric', weekday: 'short' }).format(date)
+}
+
+// 获取移动端当天可见事件。
+function getMobileGroupVisibleEvents(group: MobileCalendarDayGroup) {
+  return expandedMobileDateKeys.value.has(group.dateKey)
+    ? group.events
+    : group.events.slice(0, COLLAPSED_VISIBLE_CARD_LIMIT)
+}
+
+// 切换移动端某天的展开状态。
+function toggleMobileDay(dateKey: string) {
+  const next = new Set(expandedMobileDateKeys.value)
+  if (next.has(dateKey)) next.delete(dateKey)
+  else next.add(dateKey)
+  expandedMobileDateKeys.value = next
+}
 
 // 移动端剧集筛选项。
 const mobileSeriesFilterOptions = computed<MobileCalendarFilterOption[]>(() => {
@@ -252,6 +399,23 @@ watch(mediaTypeFilter, () => {
   renderVisibleCalendarEvents()
 })
 
+watch([seriesKeyword, desktopOnlyMissing, desktopHideExpired], () => {
+  expandedDateKeys.value = new Set()
+  renderVisibleCalendarEvents()
+})
+
+// 回到今天。
+function goToToday() {
+  calendarRef.value?.getApi().today()
+}
+
+// 切换月 / 周视图。
+function setCalendarView(view: 'dayGridMonth' | 'dayGridWeek') {
+  if (calendarViewType.value === view) return
+  calendarViewType.value = view
+  calendarRef.value?.getApi().changeView(view)
+}
+
 watch(mobileSeriesFilterOptions, options => {
   if (
     mobileSelectedFilterValue.value !== ALL_MOBILE_FILTER_VALUE &&
@@ -315,7 +479,7 @@ function normalizeCalendarEventOrder(events: CalendarEventInfo[]) {
 function renderVisibleCalendarEvents() {
   const groupedEvents = new Map<string, CalendarEventInfo[]>()
 
-  rawCalendarEvents.value.filter(matchesMediaTypeFilter).forEach(event => {
+  rawCalendarEvents.value.filter(matchesDesktopFilters).forEach(event => {
     const dateKey = getDateKey(event.start)
     if (!dateKey) return
 
@@ -331,7 +495,7 @@ function renderVisibleCalendarEvents() {
 function expandCalendarDay(dateKey: string) {
   const currentScrollY = window.scrollY
   const events = rawCalendarEvents.value
-    .filter(matchesMediaTypeFilter)
+    .filter(matchesDesktopFilters)
     .filter(event => getDateKey(event.start) === dateKey)
   const calendarApi = calendarRef.value?.getApi()
 
@@ -467,9 +631,9 @@ function getCalendarEventInfoTooltip(event: CalendarEventInfo) {
 
 // 获取入库状态文案。
 function getLibraryStateText(state: CalendarLibraryState) {
-  if (state === 'complete') return t('calendar.currentEpisodeInLibrary')
-  if (state === 'partial') return t('calendar.currentEpisodePartiallyInLibrary')
-  return t('calendar.currentEpisodeNotInLibrary')
+  if (state === 'complete') return t('calendar.libraryStateComplete')
+  if (state === 'partial') return t('calendar.libraryStatePartial')
+  return t('calendar.libraryStateNone')
 }
 
 // 获取桌面端入库状态与进度组合文案。
@@ -702,122 +866,232 @@ onActivated(() => {
 </script>
 
 <template>
-  <div v-if="display.mdAndUp.value" class="calendar-media-type-filter" role="group" :aria-label="t('calendar.mediaTypeFilterTitle')">
-    <button
-      v-for="option in mediaTypeFilterOptions"
-      :key="option.value"
-      type="button"
-      class="calendar-media-type-chip"
-      :class="{ 'calendar-media-type-chip--active': mediaTypeFilter === option.value }"
-      :aria-pressed="mediaTypeFilter === option.value"
-      @click="mediaTypeFilter = option.value"
-    >
-      {{ option.label }}
-    </button>
-  </div>
+  <template v-if="display.mdAndUp.value">
+    <!-- 页面标题与汇总 -->
+    <div class="calendar-page-head">
+      <div class="calendar-page-title">
+        <h1>{{ t('calendar.title') }}</h1>
+        <p>{{ activeMonthLabel }}</p>
+      </div>
 
-  <FullCalendar v-if="display.mdAndUp.value" ref="calendarRef" :options="calendarOptions">
-    <template #eventContent="arg">
-      <div v-if="arg.event.extendedProps.isDayGroup" class="calendar-day-events">
-        <div
-          v-for="calendarEvent in arg.event.extendedProps.visibleEvents"
-          :key="`${calendarEvent.title}-${calendarEvent.subtitle}-${calendarEvent.calendarSortIndex}`"
-          class="calendar-event-card"
-          :class="`calendar-event-card--${calendarEvent.libraryState}`"
-          :title="getCalendarEventInfoTooltip(calendarEvent)"
-        >
-          <div v-if="display.mdAndUp.value" class="calendar-event-poster">
-            <VImg
-              height="74"
-              width="50"
-              :src="calendarEvent.posterPath"
-              aspect-ratio="2/3"
-              class="calendar-event-image object-cover"
-              cover
-            >
-              <template #placeholder>
-                <div class="w-full h-full">
-                  <VSkeletonLoader class="object-cover aspect-w-2 aspect-h-3" />
-                </div>
-              </template>
-            </VImg>
-            <span v-if="calendarEvent.libraryState === 'complete'" class="calendar-library-check">
-              <VIcon icon="mdi-check" size="12" />
-            </span>
-          </div>
-
-          <VImg
-            v-else
-            :src="calendarEvent.posterPath"
-            aspect-ratio="2/3"
-            class="calendar-mobile-image object-cover ring-gray-500"
-            cover
-            :title="getCalendarEventInfoTooltip(calendarEvent)"
-          >
-            <template #placeholder>
-              <div class="w-full h-full">
-                <VSkeletonLoader class="object-cover aspect-w-2 aspect-h-3" />
-              </div>
-            </template>
-            <span
-              v-if="calendarEvent.libraryState === 'complete'"
-              class="calendar-library-check calendar-library-check--mobile"
-            >
-              <VIcon icon="mdi-check" size="11" />
-            </span>
-            <span v-if="calendarEvent.subtitle" class="calendar-mobile-episode">
-              {{ calendarEvent.subtitle }}
-            </span>
-          </VImg>
-
-          <div v-if="display.mdAndUp.value" class="calendar-event-content">
-            <div class="calendar-event-title">
-              {{ calendarEvent.title }}
-            </div>
-            <div v-if="calendarEvent.subtitle" class="calendar-event-episode">
-              <VIcon icon="mdi-calendar-blank-outline" size="13" />
-              {{ t('calendar.episode', { number: calendarEvent.subtitle }) }}
-            </div>
-            <div v-if="calendarEvent.totalEpisode" class="calendar-event-library-row">
-              <span
-                class="calendar-event-status"
-                :class="`calendar-event-status--${calendarEvent.libraryState}`"
-              >
-                <VIcon :icon="getLibraryStateIcon(calendarEvent.libraryState)" size="13" />
-                {{ getCompactLibraryProgressText(calendarEvent) }}
-              </span>
-            </div>
-            <div v-if="calendarEvent.libraryUpdateText" class="calendar-event-time">
-              <VIcon icon="mdi-clock-outline" size="13" />
-              {{ t('calendar.libraryUpdatedAtShort', { time: calendarEvent.libraryUpdateText }) }}
-            </div>
-          </div>
+      <div class="calendar-page-actions">
+        <div class="calendar-summary">
+          <span class="calendar-summary-chip">
+            <i class="calendar-summary-dot calendar-summary-dot--primary"></i>
+            {{ t('calendar.monthTotal') }} <b>{{ monthSummary.total }}</b> {{ t('calendar.episodeUnit') }}
+          </span>
+          <span class="calendar-summary-chip">
+            <i class="calendar-summary-dot calendar-summary-dot--success"></i>
+            {{ t('calendar.libraryStateComplete') }} <b>{{ monthSummary.completed }}</b>
+          </span>
+          <span class="calendar-summary-chip">
+            <i class="calendar-summary-dot calendar-summary-dot--warning"></i>
+            {{ t('calendar.pending') }} <b>{{ monthSummary.pending }}</b>
+          </span>
         </div>
 
+        <button type="button" class="calendar-today-btn" @click="goToToday">{{ t('calendar.today') }}</button>
+        <div class="calendar-view-segment">
+          <button
+            type="button"
+            :class="{ 'calendar-view-segment__item--active': calendarViewType === 'dayGridMonth' }"
+            class="calendar-view-segment__item"
+            @click="setCalendarView('dayGridMonth')"
+          >
+            {{ t('calendar.monthView') }}
+          </button>
+          <button
+            type="button"
+            :class="{ 'calendar-view-segment__item--active': calendarViewType === 'dayGridWeek' }"
+            class="calendar-view-segment__item"
+            @click="setCalendarView('dayGridWeek')"
+          >
+            {{ t('calendar.weekView') }}
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 筛选工具条 -->
+    <div class="calendar-toolbar">
+      <div class="calendar-media-type-filter" role="group" :aria-label="t('calendar.mediaTypeFilterTitle')">
         <button
-          v-if="arg.event.extendedProps.hiddenEventCount"
+          v-for="option in mediaTypeFilterOptions"
+          :key="option.value"
           type="button"
-          class="calendar-expand-card"
-          :title="getExpandCalendarEventLabel(arg.event)"
-          :aria-label="getExpandCalendarEventLabel(arg.event)"
-          @click.stop.prevent="expandCalendarDay(arg.event.extendedProps.dateKey)"
+          class="calendar-media-type-chip"
+          :class="{ 'calendar-media-type-chip--active': mediaTypeFilter === option.value }"
+          :aria-pressed="mediaTypeFilter === option.value"
+          @click="mediaTypeFilter = option.value"
         >
-          <VIcon icon="mdi-unfold-more-horizontal" size="18" />
-          <span class="calendar-expand-count">+{{ arg.event.extendedProps.hiddenEventCount }}</span>
+          {{ option.label }}
         </button>
       </div>
-    </template>
-  </FullCalendar>
+
+      <span class="calendar-toolbar-sep"></span>
+
+      <label class="calendar-series-search">
+        <VIcon icon="mdi-magnify" size="14" />
+        <input v-model="seriesKeyword" type="text" :placeholder="t('calendar.filterSeriesPlaceholder')" />
+      </label>
+
+      <button
+        type="button"
+        class="calendar-filter-toggle"
+        :class="{ 'calendar-filter-toggle--active': desktopOnlyMissing }"
+        @click="desktopOnlyMissing = !desktopOnlyMissing"
+      >
+        {{ t('calendar.onlyMissing') }}
+      </button>
+      <button
+        type="button"
+        class="calendar-filter-toggle"
+        :class="{ 'calendar-filter-toggle--active': desktopHideExpired }"
+        @click="desktopHideExpired = !desktopHideExpired"
+      >
+        {{ t('calendar.hideExpired') }}
+      </button>
+
+      <div class="calendar-legend">
+        <span><i class="calendar-legend-dot calendar-legend-dot--success"></i>{{ t('calendar.libraryStateComplete') }}</span>
+        <span><i class="calendar-legend-dot calendar-legend-dot--warning"></i>{{ t('calendar.libraryStatePartial') }}</span>
+        <span><i class="calendar-legend-dot calendar-legend-dot--error"></i>{{ t('calendar.libraryStateNone') }}</span>
+      </div>
+    </div>
+
+    <div class="calendar-desktop-layout">
+      <section class="calendar-main">
+        <FullCalendar ref="calendarRef" :options="calendarOptions">
+          <template #eventContent="arg">
+            <div v-if="arg.event.extendedProps.isDayGroup" class="calendar-day-events">
+              <div
+                v-for="calendarEvent in arg.event.extendedProps.visibleEvents"
+                :key="`${calendarEvent.title}-${calendarEvent.subtitle}-${calendarEvent.calendarSortIndex}`"
+                class="calendar-event-row"
+                :class="`calendar-event-row--${calendarEvent.libraryState}`"
+                :title="getCalendarEventInfoTooltip(calendarEvent)"
+              >
+                <div class="calendar-event-copy">
+                  <span class="calendar-event-name">{{ calendarEvent.title }}</span>
+                  <span v-if="calendarEvent.subtitle" class="calendar-event-ep">
+                    {{ t('calendar.episode', { number: calendarEvent.subtitle }) }}
+                  </span>
+                </div>
+                <VIcon
+                  v-if="calendarEvent.libraryState === 'complete'"
+                  class="calendar-event-state-icon"
+                  icon="mdi-check-circle"
+                  size="13"
+                />
+                <span v-else class="calendar-event-state-dot"></span>
+              </div>
+
+              <button
+                v-if="arg.event.extendedProps.hiddenEventCount"
+                type="button"
+                class="calendar-expand-card"
+                :title="getExpandCalendarEventLabel(arg.event)"
+                :aria-label="getExpandCalendarEventLabel(arg.event)"
+                @click.stop.prevent="expandCalendarDay(arg.event.extendedProps.dateKey)"
+              >
+                <VIcon icon="mdi-unfold-more-horizontal" size="15" />
+                <span class="calendar-expand-count">+{{ arg.event.extendedProps.hiddenEventCount }}</span>
+              </button>
+            </div>
+          </template>
+        </FullCalendar>
+      </section>
+
+      <aside class="calendar-agenda">
+        <section class="calendar-agenda-panel">
+          <header class="calendar-agenda-head">
+            <h3>{{ t('calendar.todayUpdate') }}</h3>
+            <span>{{ t('calendar.today') }} · {{ agendaTodayEpisodeCount }} {{ t('calendar.episodeUnit') }}</span>
+          </header>
+
+          <div v-if="agendaTodayEvents.length" class="calendar-agenda-today">
+            <div
+              v-for="event in agendaTodayEvents"
+              :key="`today-${event.title}-${event.subtitle}`"
+              class="calendar-agenda-today-item"
+            >
+              <VImg :src="event.posterPath" class="calendar-agenda-poster calendar-agenda-poster--today" cover>
+                <template #error>
+                  <div class="calendar-agenda-poster-fallback">{{ event.title.slice(0, 1) }}</div>
+                </template>
+              </VImg>
+              <div class="calendar-agenda-copy">
+                <div class="calendar-agenda-title">{{ event.title }}</div>
+                <div class="calendar-agenda-sub">
+                  {{ t('calendar.episode', { number: event.subtitle }) }}
+                  <template v-if="event.libraryUpdateText"> · {{ event.libraryUpdateText }}</template>
+                </div>
+              </div>
+              <span class="calendar-agenda-state" :class="`calendar-agenda-state--${event.libraryState}`">
+                {{ getDesktopLibraryStateText(event.libraryState) }}
+              </span>
+            </div>
+          </div>
+          <div v-else class="calendar-agenda-empty">{{ t('calendar.todayNoUpdates') }}</div>
+        </section>
+
+        <section class="calendar-agenda-panel">
+          <header class="calendar-agenda-head">
+            <h3>{{ t('calendar.weekUpcoming') }}</h3>
+            <span>{{ agendaWeekEpisodeCount }} {{ t('calendar.episodeUnit') }}</span>
+          </header>
+
+          <template v-if="agendaWeekGroups.length">
+            <div v-for="group in agendaWeekGroups" :key="`agenda-${group.date.getTime()}`" class="calendar-agenda-group">
+              <div class="calendar-agenda-day">
+                <span>{{ formatAgendaDate(group.date) }}</span>
+                <b>{{ group.events.reduce((total, event) => total + (event.len || 1), 0) }} {{ t('calendar.episodeUnit') }}</b>
+              </div>
+
+              <div
+                v-for="event in group.events.slice(0, 4)"
+                :key="`agenda-item-${group.date.getTime()}-${event.title}-${event.subtitle}`"
+                class="calendar-agenda-item"
+              >
+                <VImg :src="event.posterPath" class="calendar-agenda-poster" cover>
+                  <template #error>
+                    <div class="calendar-agenda-poster-fallback">{{ event.title.slice(0, 1) }}</div>
+                  </template>
+                </VImg>
+                <div class="calendar-agenda-copy">
+                  <div class="calendar-agenda-title">{{ event.title }}</div>
+                  <div class="calendar-agenda-sub">{{ t('calendar.episode', { number: event.subtitle }) }}</div>
+                </div>
+                <span class="calendar-agenda-state" :class="`calendar-agenda-state--${event.libraryState}`">
+                  {{ getDesktopLibraryStateText(event.libraryState) }}
+                </span>
+              </div>
+            </div>
+          </template>
+          <div v-else class="calendar-agenda-empty">{{ t('calendar.weekNoUpcoming') }}</div>
+        </section>
+      </aside>
+    </div>
+  </template>
 
   <div v-else class="mobile-subscribe-calendar">
     <LoadingBanner v-if="!isLoaded" class="mt-12" />
 
     <template v-else>
+      <header class="mobile-calendar-page-head">
+        <h1>{{ t('calendar.title') }}</h1>
+        <p>
+          {{ t('calendar.monthTotal') }} <b>{{ monthSummary.total }}</b> {{ t('calendar.episodeUnit') }} ·
+          {{ t('calendar.libraryStateComplete') }} <b>{{ monthSummary.completed }}</b> ·
+          {{ t('calendar.pending') }} <b>{{ monthSummary.pending }}</b>
+        </p>
+      </header>
+
       <section class="mobile-calendar-filter-card">
       <div class="mobile-calendar-filter-head">
         <div class="mobile-calendar-filter-copy">
-          <h2>{{ t('calendar.mobileFilterTitle') }}</h2>
-          <span>{{ t('calendar.itemCount', { count: mobileSeriesFilterOptions[0]?.count || 0 }) }}</span>
+          <h2>{{ t('calendar.todayUpdate') }} {{ mobileTodayEpisodeCount }} {{ t('calendar.episodeUnit') }}</h2>
+          <span>{{ t('calendar.weekUpcoming') }} {{ mobileWeekEpisodeCount }} {{ t('calendar.episodeUnit') }}</span>
         </div>
 
         <button
@@ -891,7 +1165,7 @@ onActivated(() => {
 
           <div class="mobile-calendar-event-list">
             <article
-              v-for="calendarEvent in group.events"
+              v-for="calendarEvent in getMobileGroupVisibleEvents(group)"
               :key="`${group.dateKey}-${calendarEvent.title}-${calendarEvent.subtitle}-${calendarEvent.calendarSortIndex}`"
               class="mobile-calendar-event-card"
               :class="`mobile-calendar-event-card--${calendarEvent.libraryState}`"
@@ -938,6 +1212,21 @@ onActivated(() => {
                 </div>
               </div>
             </article>
+
+            <button
+              v-if="group.events.length > COLLAPSED_VISIBLE_CARD_LIMIT"
+              type="button"
+              class="mobile-calendar-show-more"
+              @click="toggleMobileDay(group.dateKey)"
+            >
+              {{
+                expandedMobileDateKeys.has(group.dateKey)
+                  ? t('calendar.collapse')
+                  : t('calendar.expandRemainingEpisodes', {
+                      count: group.events.length - COLLAPSED_VISIBLE_CARD_LIMIT,
+                    })
+              }}
+            </button>
           </div>
         </div>
       </section>
@@ -1922,4 +2211,579 @@ html[data-theme='transparent'] .mobile-subscribe-calendar,
     padding-inline: 0.55rem;
   }
 }
+/* ---------- 新版桌面日历 ---------- */
+.calendar-page-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-block-end: 0.9rem;
+}
+
+.calendar-page-title h1 {
+  margin: 0;
+  color: rgba(var(--v-theme-on-surface), 0.96);
+  font-size: 1.5rem;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+}
+
+.calendar-page-title p {
+  margin: 0.35rem 0 0;
+  color: rgba(var(--v-theme-on-surface), 0.56);
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+
+.calendar-page-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.calendar-summary {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin-inline-end: 0.35rem;
+}
+
+.calendar-summary-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  height: 1.9rem;
+  padding-inline: 0.65rem;
+  border: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
+  border-radius: 0.5rem;
+  background: rgb(var(--v-theme-surface));
+  color: rgba(var(--v-theme-on-surface), 0.62);
+  font-size: 0.72rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.calendar-summary-chip b {
+  color: rgba(var(--v-theme-on-surface), 0.92);
+  font-size: 0.8rem;
+}
+
+.calendar-summary-dot,
+.calendar-legend-dot {
+  display: inline-block;
+  border-radius: 999px;
+  block-size: 0.45rem;
+  flex: 0 0 auto;
+  inline-size: 0.45rem;
+}
+
+.calendar-summary-dot--primary {
+  background: rgb(var(--v-theme-primary));
+}
+
+.calendar-summary-dot--success,
+.calendar-legend-dot--success {
+  background: rgb(var(--v-theme-success));
+}
+
+.calendar-summary-dot--warning,
+.calendar-legend-dot--warning {
+  background: rgb(var(--v-theme-warning));
+}
+
+.calendar-legend-dot--error {
+  background: rgb(var(--v-theme-error));
+}
+
+.calendar-today-btn {
+  height: 2rem;
+  padding-inline: 0.8rem;
+  border: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
+  border-radius: 0.5rem;
+  background: rgb(var(--v-theme-surface));
+  color: rgba(var(--v-theme-on-surface), 0.72);
+  cursor: pointer;
+  font-size: 0.76rem;
+  font-weight: 700;
+}
+
+.calendar-today-btn:hover {
+  border-color: rgba(var(--v-theme-primary), 0.4);
+  color: rgb(var(--v-theme-primary));
+}
+
+.calendar-view-segment {
+  display: inline-flex;
+  overflow: hidden;
+  height: 2rem;
+  border: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
+  border-radius: 0.5rem;
+  background: rgb(var(--v-theme-surface));
+}
+
+.calendar-view-segment__item {
+  padding-inline: 0.8rem;
+  border: 0;
+  background: transparent;
+  color: rgba(var(--v-theme-on-surface), 0.56);
+  cursor: pointer;
+  font-size: 0.76rem;
+  font-weight: 700;
+}
+
+.calendar-view-segment__item--active {
+  background: rgba(var(--v-theme-primary), 0.12);
+  color: rgb(var(--v-theme-primary));
+}
+
+.calendar-toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  margin-block-end: 0.85rem;
+  padding: 0.55rem 0.75rem;
+  border: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
+  border-radius: 0.7rem;
+  background: rgb(var(--v-theme-surface));
+}
+
+.calendar-toolbar .calendar-media-type-filter {
+  margin: 0;
+}
+
+.calendar-toolbar-sep {
+  background: rgba(var(--v-border-color), var(--v-border-opacity));
+  block-size: 1.2rem;
+  inline-size: 1px;
+  margin-inline: 0.15rem;
+}
+
+.calendar-series-search {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-inline-size: 9.5rem;
+  height: 1.75rem;
+  padding-inline: 0.6rem;
+  border: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
+  border-radius: 0.45rem;
+  background: rgba(var(--v-theme-on-surface), 0.02);
+  color: rgba(var(--v-theme-on-surface), 0.5);
+}
+
+.calendar-series-search input {
+  inline-size: 100%;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: rgba(var(--v-theme-on-surface), 0.86);
+  font-size: 0.75rem;
+}
+
+.calendar-filter-toggle {
+  height: 1.75rem;
+  padding-inline: 0.7rem;
+  border: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
+  border-radius: 0.45rem;
+  background: transparent;
+  color: rgba(var(--v-theme-on-surface), 0.62);
+  cursor: pointer;
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.calendar-filter-toggle--active {
+  border-color: rgba(var(--v-theme-primary), 0.35);
+  background: rgba(var(--v-theme-primary), 0.1);
+  color: rgb(var(--v-theme-primary));
+}
+
+.calendar-legend {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin-inline-start: auto;
+  color: rgba(var(--v-theme-on-surface), 0.56);
+  font-size: 0.7rem;
+  font-weight: 600;
+}
+
+.calendar-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+
+.calendar-desktop-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 20rem;
+  gap: 1rem;
+  align-items: start;
+}
+
+.calendar-main {
+  min-inline-size: 0;
+}
+
+.calendar-agenda {
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+}
+
+.calendar-agenda-panel {
+  padding: 0.8rem 0.85rem;
+  border: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
+  border-radius: 0.85rem;
+  background: rgb(var(--v-theme-surface));
+  box-shadow: 0 0.35rem 1.2rem rgba(31, 35, 48, 0.04);
+}
+
+.calendar-agenda-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin-block-end: 0.6rem;
+}
+
+.calendar-agenda-head h3 {
+  margin: 0;
+  color: rgba(var(--v-theme-on-surface), 0.92);
+  font-size: 0.9rem;
+  font-weight: 800;
+}
+
+.calendar-agenda-head span {
+  color: rgba(var(--v-theme-on-surface), 0.5);
+  font-size: 0.68rem;
+  font-weight: 600;
+}
+
+.calendar-agenda-today {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.calendar-agenda-today-item {
+  display: grid;
+  grid-template-columns: 2.25rem minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.5rem;
+  border: 1px solid rgba(var(--v-theme-primary), 0.14);
+  border-radius: 0.6rem;
+  background: rgba(var(--v-theme-primary), 0.055);
+}
+
+.calendar-agenda-poster {
+  inline-size: 1.4rem;
+  block-size: 1.9rem;
+  border-radius: 0.3rem;
+  background: rgba(var(--v-theme-on-surface), 0.06);
+}
+
+.calendar-agenda-poster--today {
+  inline-size: 2.25rem;
+  block-size: 3.1rem;
+  border-radius: 0.35rem;
+}
+
+.calendar-agenda-poster-fallback {
+  display: grid;
+  block-size: 100%;
+  place-items: center;
+  background: rgba(var(--v-theme-primary), 0.12);
+  color: rgb(var(--v-theme-primary));
+  font-size: 0.65rem;
+  font-weight: 800;
+}
+
+.calendar-agenda-copy {
+  min-inline-size: 0;
+}
+
+.calendar-agenda-title {
+  overflow: hidden;
+  color: rgba(var(--v-theme-on-surface), 0.9);
+  font-size: 0.78rem;
+  font-weight: 800;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.calendar-agenda-sub {
+  overflow: hidden;
+  margin-block-start: 0.12rem;
+  color: rgba(var(--v-theme-on-surface), 0.5);
+  font-size: 0.64rem;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.calendar-agenda-state {
+  padding: 0.15rem 0.4rem;
+  border-radius: 0.3rem;
+  font-size: 0.6rem;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.calendar-agenda-state--complete {
+  background: rgba(var(--v-theme-success), 0.12);
+  color: rgb(var(--v-theme-success));
+}
+
+.calendar-agenda-state--partial {
+  background: rgba(var(--v-theme-warning), 0.14);
+  color: rgb(var(--v-theme-warning));
+}
+
+.calendar-agenda-state--none {
+  background: rgba(var(--v-theme-error), 0.1);
+  color: rgb(var(--v-theme-error));
+}
+
+.calendar-agenda-group + .calendar-agenda-group {
+  margin-block-start: 0.55rem;
+}
+
+.calendar-agenda-day {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-block-start: 0.45rem;
+  border-block-start: 1px dashed rgba(var(--v-border-color), var(--v-border-opacity));
+  color: rgba(var(--v-theme-on-surface), 0.62);
+  font-size: 0.66rem;
+  font-weight: 800;
+}
+
+.calendar-agenda-group:first-child .calendar-agenda-day {
+  padding-block-start: 0;
+  border-block-start: 0;
+}
+
+.calendar-agenda-day b {
+  color: rgba(var(--v-theme-on-surface), 0.44);
+  font-size: 0.62rem;
+}
+
+.calendar-agenda-item {
+  display: grid;
+  grid-template-columns: 1.4rem minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.5rem;
+  padding-block: 0.25rem;
+}
+
+.calendar-agenda-empty {
+  padding-block: 0.6rem;
+  color: rgba(var(--v-theme-on-surface), 0.44);
+  font-size: 0.7rem;
+  text-align: center;
+}
+
+.calendar-event-row {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  block-size: 1.72rem;
+  padding: 0.12rem 0.35rem;
+  border: 1px solid rgba(var(--v-theme-on-surface), 0.07);
+  border-radius: 0.38rem;
+  background: rgba(var(--v-theme-surface), 0.86);
+}
+
+.calendar-event-row--partial {
+  border-color: rgba(var(--v-theme-warning), 0.28);
+  background: rgba(var(--v-theme-warning), 0.07);
+}
+
+.calendar-event-row--none {
+  border-color: rgba(var(--v-theme-error), 0.24);
+  background: rgba(var(--v-theme-error), 0.055);
+}
+
+.calendar-event-copy {
+  display: flex;
+  overflow: hidden;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-inline-size: 0;
+}
+
+.calendar-event-name {
+  overflow: hidden;
+  color: rgba(var(--v-theme-on-surface), 0.88);
+  font-size: 0.7rem;
+  font-weight: 700;
+  line-height: 1.2;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.calendar-event-ep {
+  overflow: hidden;
+  color: rgba(var(--v-theme-on-surface), 0.48);
+  font-size: 0.58rem;
+  font-weight: 600;
+  line-height: 1.2;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.calendar-event-state-icon {
+  flex: 0 0 auto;
+  color: rgb(var(--v-theme-success));
+}
+
+.calendar-event-state-dot {
+  flex: 0 0 auto;
+  border-radius: 999px;
+  background: rgb(var(--v-theme-error));
+  block-size: 0.36rem;
+  inline-size: 0.36rem;
+}
+
+.calendar-event-row--partial .calendar-event-state-dot {
+  background: rgb(var(--v-theme-warning));
+}
+
+.calendar-expand-card {
+  justify-content: flex-start;
+  min-block-size: 1.4rem;
+  margin-block-start: 0.1rem;
+  padding: 0 0.2rem;
+  border: 0;
+  background: transparent;
+  color: rgb(var(--v-theme-primary));
+  font-size: 0.62rem;
+  gap: 0.2rem;
+}
+
+.calendar-expand-card:hover {
+  background: rgba(var(--v-theme-primary), 0.06);
+}
+
+.calendar-day-number-wrap {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  inline-size: 100%;
+  padding-inline: 0.1rem;
+}
+
+.calendar-day-number {
+  font-size: 0.72rem;
+  font-weight: 700;
+}
+
+.calendar-today-tag {
+  padding: 0.05rem 0.3rem;
+  border-radius: 999px;
+  background: rgb(var(--v-theme-primary));
+  color: rgb(var(--v-theme-on-primary));
+  font-size: 0.56rem;
+  font-weight: 800;
+  line-height: 1.4;
+}
+
+.v-application .fc .fc-daygrid-day-frame {
+  min-block-size: 8.4rem;
+}
+
+.v-application .fc .fc-daygrid-day-top {
+  justify-content: flex-start;
+}
+
+.v-application .fc .fc-daygrid-day-number {
+  display: block;
+  inline-size: 100%;
+  padding: 0;
+}
+
+.v-application .fc .fc-day-today {
+  background: rgba(var(--v-theme-primary), 0.06) !important;
+  box-shadow: inset 0 0 0 2px rgba(var(--v-theme-primary), 0.42);
+}
+
+.v-application .fc .fc-day-other {
+  background: rgba(var(--v-theme-on-surface), 0.015);
+}
+
+.v-application .fc .fc-day-other .fc-daygrid-day-number {
+  color: rgba(var(--v-theme-on-surface), 0.28);
+}
+
+.v-application .fc .fc-day-past .calendar-event-row {
+  opacity: 0.66;
+}
+
+.v-application .fc .fc-daygrid-event-harness {
+  margin-block-start: 0.12rem;
+}
+
+@media (width <= 1279px) {
+  .calendar-desktop-layout {
+    grid-template-columns: minmax(0, 1fr) 18rem;
+  }
+
+  .calendar-summary {
+    display: none;
+  }
+
+  .v-application .fc .fc-daygrid-event-harness {
+    display: block;
+    justify-content: initial;
+  }
+
+  .calendar-expand-card {
+    block-size: 1.4rem;
+    flex-direction: row;
+    inline-size: 100%;
+    min-block-size: 0;
+  }
+}
+
+/* ---------- 移动端设计稿补充 ---------- */
+.mobile-calendar-page-head {
+  margin-block-end: 0.75rem;
+}
+
+.mobile-calendar-page-head h1 {
+  margin: 0;
+  color: rgba(var(--v-theme-on-surface), 0.96);
+  font-size: 1.35rem;
+  font-weight: 800;
+}
+
+.mobile-calendar-page-head p {
+  margin: 0.3rem 0 0;
+  color: rgba(var(--v-theme-on-surface), 0.56);
+  font-size: 0.74rem;
+  font-weight: 600;
+}
+
+.mobile-calendar-page-head b {
+  color: rgba(var(--v-theme-on-surface), 0.86);
+}
+
+.mobile-calendar-show-more {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  inline-size: 100%;
+  min-block-size: 2.2rem;
+  border: 1px dashed rgba(var(--v-theme-primary), 0.4);
+  border-radius: var(--app-control-radius);
+  background: rgba(var(--v-theme-primary), 0.06);
+  color: rgb(var(--v-theme-primary));
+  cursor: pointer;
+  font-size: 0.76rem;
+  font-weight: 800;
+}
+
 </style>
