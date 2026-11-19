@@ -1,11 +1,13 @@
 <script lang="ts" setup>
 import api from '@/api'
-import type { ApiResponse, Site, SiteStatistic, SiteUserData } from '@/api/types'
+import type { Site, SiteStatistic, SiteUserData } from '@/api/types'
 import SiteCard from '@/components/cards/SiteCard.vue'
 import NoDataFound from '@/components/states/NoDataFound.vue'
 import ProgressiveCardGrid from '@/components/misc/ProgressiveCardGrid.vue'
 import { useDynamicButton, type DynamicButtonMenuItem } from '@/composables/useDynamicButton'
 import { useI18n } from 'vue-i18n'
+import { useDisplay } from 'vuetify'
+import { formatFileSize, formatDateDifference } from '@/@core/utils/formatters'
 import { usePWA } from '@/composables/usePWA'
 import { useToast } from 'vue-toastification'
 import { useKeepAliveRefresh, type KeepAliveRefreshContext } from '@/composables/useKeepAliveRefresh'
@@ -21,6 +23,7 @@ const $toast = useToast()
 
 // 路由
 const route = useRoute()
+const display = useDisplay()
 
 // APP 模式检测
 const { appMode } = usePWA()
@@ -29,17 +32,13 @@ const canManage = computed(() =>
   hasPermission(buildUserPermissionContext(userStore.superUser, userStore.permissions), 'manage'),
 )
 
-// 拖拽排序和站点弹窗都不是站点列表首屏必需，打开对应功能时再加载。
-const Draggable = defineAsyncComponent(() => import('vuedraggable').then(module => module.default))
+// 站点弹窗不是首屏必需，打开对应功能时再加载。
 const SiteAddEditDialog = defineAsyncComponent(() => import('@/components/dialog/SiteAddEditDialog.vue'))
 const SiteStatisticsDialog = defineAsyncComponent(() => import('@/components/dialog/SiteStatisticsDialog.vue'))
 const SiteImportDialog = defineAsyncComponent(() => import('@/components/dialog/SiteImportDialog.vue'))
 
 // 站点列表
 const siteList = ref<Site[]>([])
-
-// 排序失败时只能回退到最近一次由服务端确认的列表，不能保留未保存的拖拽结果。
-const confirmedSiteList = ref<Site[]>([])
 
 // 站点数据列表
 const userDataList = ref<SiteUserData[]>([])
@@ -56,56 +55,35 @@ const loading = ref(false)
 // 首次加载失败时保留独立错误态，避免把网络异常显示成空站点。
 const loadError = ref(false)
 
-const sortMode = ref(false)
-
-// 排序保存期间锁定拖拽，确保一次请求只确认它实际提交的顺序快照。
-const savingPriority = ref(false)
-
-// 筛选相关
-const filterMenu = ref(false)
-const filterOption = ref('all') // all, active, inactive, connected, slow, failed, unknown
-
-// 筛选选项
-const filterOptions = computed(() => [
-  { value: 'all', label: t('common.all'), icon: 'mdi-filter-multiple-outline' },
-  { value: 'active', label: t('common.active'), icon: 'mdi-check-circle', color: 'success' },
-  { value: 'inactive', label: t('common.inactive'), icon: 'mdi-stop-circle', color: 'error' },
-  { value: 'connected', label: t('site.connectionNormal'), icon: 'mdi-wifi', color: 'success' },
-  { value: 'slow', label: t('site.connectionSlow'), icon: 'mdi-wifi-strength-2', color: 'warning' },
-  { value: 'failed', label: t('site.connectionFailed'), icon: 'mdi-wifi-off', color: 'error' },
-  { value: 'unknown', label: t('site.connectionUnknown'), icon: 'mdi-help-circle', color: 'secondary' },
-])
-
-// 筛选后的站点列表
-const filteredSiteList = computed(() => {
-  if (filterOption.value === 'all') {
-    return siteList.value
-  }
-  return siteList.value.filter(site => {
-    if (filterOption.value === 'active') {
-      return site.is_active
-    } else if (filterOption.value === 'inactive') {
-      return !site.is_active
-    } else if (['connected', 'slow', 'failed', 'unknown'].includes(filterOption.value)) {
-      const connectionStatus = getConnectionStatus(site.domain)
-      return connectionStatus === filterOption.value
-    }
-    return true
+// 顶部汇总
+const siteStatusCounts = computed(() => {
+  const counts = { connected: 0, slow: 0, failed: 0, unknown: 0 }
+  siteList.value.forEach(site => {
+    const status = getConnectionStatus(site.domain) as keyof typeof counts
+    counts[status] += 1
   })
+  return counts
+})
+
+const siteSummary = computed(() => ({
+  total: siteList.value.length,
+  upload: userDataList.value.reduce((total, item) => total + (item.upload || 0), 0),
+  download: userDataList.value.reduce((total, item) => total + (item.download || 0), 0),
+  ...siteStatusCounts.value,
+}))
+
+const lastCheckedText = computed(() => {
+  const dates = Object.values(siteStatsList.value)
+    .map(stats => stats.lst_mod_date)
+    .filter((value): value is string => Boolean(value))
+    .sort()
+
+  if (!dates.length) return t('site.connectionUnknown')
+
+  return formatDateDifference(dates[dates.length - 1])
 })
 
 // 用于拖拽排序的列表
-const draggableSiteList = computed({
-  get() {
-    return filterOption.value === 'all' ? siteList.value : filteredSiteList.value
-  },
-  set(value) {
-    if (filterOption.value === 'all') {
-      siteList.value = value
-    }
-  },
-})
-
 const siteUserDataMap = computed<Record<string, SiteUserData | undefined>>(() => {
   const map: Record<string, SiteUserData | undefined> = {}
 
@@ -116,14 +94,6 @@ const siteUserDataMap = computed<Record<string, SiteUserData | undefined>>(() =>
   })
 
   return map
-})
-
-const canDragSort = computed(() => sortMode.value && filterOption.value === 'all')
-const shouldVirtualizeList = computed(() => !sortMode.value)
-
-// 当前筛选选项的显示信息
-const currentFilter = computed(() => {
-  return filterOptions.value.find(option => option.value === filterOption.value)
 })
 
 // 获取站点列表数据
@@ -142,7 +112,6 @@ async function fetchData(context: KeepAliveRefreshContext = {}) {
       fetchSiteStats(),
     ])
     siteList.value = sites
-    confirmedSiteList.value = [...sites]
     isRefreshed.value = true
     loadError.value = false
   } catch (error) {
@@ -202,34 +171,6 @@ function getConnectionStatus(domain: string) {
   return 'unknown'
 }
 
-// 保存站点排序
-async function savaSitesPriority() {
-  // 只在显示全部站点时允许排序
-  if (filterOption.value !== 'all' || savingPriority.value) {
-    return
-  }
-
-  const submittedSiteList = [...draggableSiteList.value]
-  const priorities = submittedSiteList.map((site, index) => ({ id: site.id, pri: index + 1 }))
-  savingPriority.value = true
-  try {
-    const result: ApiResponse<unknown> = await api.post('site/priorities', priorities)
-    if (!result.success) {
-      siteList.value = [...confirmedSiteList.value]
-      await fetchData()
-    } else {
-      siteList.value = [...submittedSiteList]
-      confirmedSiteList.value = [...submittedSiteList]
-    }
-  } catch (error) {
-    console.error(error)
-    siteList.value = [...confirmedSiteList.value]
-    await fetchData()
-  } finally {
-    savingPriority.value = false
-  }
-}
-
 // 处理站点统计数据刷新请求
 async function handleRefreshStats(domain?: string) {
   if (domain) {
@@ -249,16 +190,6 @@ async function handleRefreshStats(domain?: string) {
 // 更新站点事件时
 function onSiteSave() {
   fetchData()
-}
-
-// 选择筛选选项
-function selectFilter(value: string) {
-  filterOption.value = value
-  filterMenu.value = false
-}
-
-function toggleSortMode() {
-  sortMode.value = !sortMode.value
 }
 
 function openSiteAddDialog() {
@@ -350,16 +281,6 @@ useKeepAliveRefresh(async context => {
   await Promise.all([fetchData(context), fetchUserData()])
 })
 
-watch(
-  () => filterOption.value,
-  value => {
-    if (value !== 'all' && sortMode.value) {
-      sortMode.value = false
-    }
-  },
-  { immediate: true },
-)
-
 const shouldShowFloatingActions = computed(() => route.path === '/site' && isRefreshed.value && canManage.value)
 
 // App 模式下将站点操作收纳到 Footer 动态菜单中，和插件页保持一致。
@@ -402,84 +323,67 @@ useDynamicButton({
 
 <template>
   <div class="card-list-container">
-    <!-- 页面标题和筛选/排序按钮 -->
-    <div class="d-flex justify-space-between align-center mb-3">
-      <VPageContentTitle :title="t('navItems.siteManager')" class="my-0" style="margin-block: 0" />
-      <!-- 右侧按钮组：保留筛选和排序，其他页面动作移到 FAB -->
-      <div class="d-flex align-center gap-1">
-        <!-- 筛选按钮 -->
-        <VMenu v-model="filterMenu" offset-y :close-on-content-click="false" location="bottom end">
-          <template #activator="{ props }">
-            <IconBtn v-bind="props" :variant="filterOption === 'all' ? 'text' : 'tonal'" :color="currentFilter?.color">
-              <VIcon :icon="currentFilter?.icon || 'mdi-filter'" />
-            </IconBtn>
-          </template>
-          <!-- 筛选菜单 -->
-          <VCard min-width="200">
-            <VList class="px-2">
-              <VListSubheader>{{ t('common.filter') }}</VListSubheader>
-              <VListItem
-                v-for="option in filterOptions"
-                :key="option.value"
-                :active="filterOption === option.value"
-                @click="selectFilter(option.value)"
-              >
-                <template #prepend>
-                  <VIcon :icon="option.icon" :color="option.color" />
-                </template>
-                <VListItemTitle>{{ option.label }}</VListItemTitle>
-                <template #append>
-                  <VIcon v-if="filterOption === option.value" icon="mdi-check" color="primary" />
-                </template>
-              </VListItem>
-            </VList>
-          </VCard>
-        </VMenu>
-        <!-- 排序按钮 -->
-        <IconBtn variant="text" :color="sortMode ? 'warning' : 'gray'" @click="toggleSortMode">
-          <VIcon icon="mdi-sort-variant" />
-        </IconBtn>
+    <!-- 页面标题、汇总与新增 -->
+    <div class="site-page-head">
+      <div>
+        <VPageContentTitle :title="t('navItems.siteManager')" class="my-0 site-page-title" style="margin-block: 0" />
+        <div class="site-page-sub">
+          {{ t('site.siteCount', { count: siteSummary.total }) }} ·
+          {{ t('site.lastCheckedAt', { time: lastCheckedText }) }}
+        </div>
+      </div>
+
+      <div class="site-page-actions">
+        <div class="site-summary">
+          <span class="site-summary-chip">
+            <i class="site-summary-dot site-summary-dot--ok"></i>
+            {{ t('site.statusOk') }} <b>{{ siteSummary.connected }}</b>
+          </span>
+          <span class="site-summary-chip">
+            <i class="site-summary-dot site-summary-dot--slow"></i>
+            {{ t('site.statusSlow') }} <b>{{ siteSummary.slow }}</b>
+          </span>
+          <span v-if="siteSummary.failed" class="site-summary-chip">
+            <i class="site-summary-dot site-summary-dot--failed"></i>
+            {{ t('site.statusFailed') }} <b>{{ siteSummary.failed }}</b>
+          </span>
+          <span class="site-summary-chip">
+            {{ t('site.totalUpload') }} <b>{{ formatFileSize(siteSummary.upload) }}</b>
+          </span>
+          <span class="site-summary-chip">
+            {{ t('site.totalDownload') }} <b>{{ formatFileSize(siteSummary.download) }}</b>
+          </span>
+        </div>
+
+        <VBtn
+          v-if="canManage"
+          variant="tonal"
+          size="small"
+          prepend-icon="mdi-import"
+          @click="openSiteImportDialog"
+        >
+          {{ t('site.actions.import') }}
+        </VBtn>
+        <VBtn
+          v-if="canManage"
+          color="primary"
+          size="small"
+          prepend-icon="mdi-web-plus"
+          @click="openSiteAddDialog"
+        >
+          {{ t('site.actions.add') }}
+        </VBtn>
       </div>
     </div>
 
-    <VAlert v-if="sortMode" color="warning" variant="tonal" class="mb-4 py-0 app-surface-static">
-      <div class="d-flex flex-wrap align-center justify-space-between gap-2 py-5">
-        <span>{{ t('common.sortModeHint') }}</span>
-        <VBtn variant="tonal" color="error" @click="sortMode = false">
-          {{ t('common.exit') }}
-        </VBtn>
-      </div>
-    </VAlert>
-
     <LoadingBanner v-if="!isRefreshed && !loadError" class="mt-12" />
-    <Draggable
-      v-if="draggableSiteList.length > 0 && canDragSort"
-      v-model="draggableSiteList"
-      :disabled="savingPriority"
-      @end="savaSitesPriority"
-      item-key="id"
-      tag="div"
-      :component-data="{ 'class': 'grid gap-4 grid-site-card px-2' }"
-    >
-      <template #item="{ element }">
-        <SiteCard
-          :site="element"
-          :data="siteUserDataMap[element.domain]"
-          :stats="siteStatsList[element.domain] || {}"
-          :sortable="true"
-          @remove="fetchData"
-          @update="fetchData"
-          @refresh-stats="handleRefreshStats"
-        />
-      </template>
-    </Draggable>
     <ProgressiveCardGrid
-      v-else-if="draggableSiteList.length > 0 && shouldVirtualizeList"
-      :items="draggableSiteList"
+      v-else-if="siteList.length > 0"
+      :items="siteList"
       :get-item-key="item => item.id"
-      :min-item-width="256"
-      :estimated-item-height="168"
-      class="px-2"
+      :min-item-width="288"
+      :gap="14"
+      :estimated-item-height="178"
     >
       <template #default="{ item }">
         <SiteCard
@@ -507,14 +411,14 @@ useDynamicButton({
     </template>
   </NoDataFound>
   <NoDataFound
-    v-if="draggableSiteList.length === 0 && isRefreshed"
+    v-if="siteList.length === 0 && isRefreshed"
     error-code="404"
-    :error-title="filterOption === 'all' ? t('site.noSites') : t('common.noMatchingData')"
-    :error-description="filterOption === 'all' ? t('site.sitesWillBeShownHere') : t('common.tryChangingFilters')"
+    :error-title="t('site.noSites')"
+    :error-description="t('site.sitesWillBeShownHere')"
   />
   <!-- 新增站点按钮 -->
   <Teleport to="body" v-if="route.path === '/site'">
-    <div v-if="shouldShowFloatingActions && !appMode" class="compact-fab-stack">
+    <div v-if="shouldShowFloatingActions && !appMode && !display.mdAndUp.value" class="compact-fab-stack">
       <VFab
         icon="mdi-chart-line"
         color="info"
@@ -549,3 +453,188 @@ useDynamicButton({
     </div>
   </Teleport>
 </template>
+
+<style scoped>
+.site-page-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-block-end: 1rem;
+}
+
+.site-page-title {
+  color: rgba(var(--v-theme-on-surface), 0.96);
+  font-size: 1.5rem;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+}
+
+.site-page-sub {
+  margin-block-start: 0.35rem;
+  color: rgba(var(--v-theme-on-surface), 0.56);
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+
+.site-page-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.site-summary {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin-inline-end: 0.35rem;
+}
+
+.site-summary-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  height: 1.9rem;
+  padding-inline: 0.65rem;
+  border: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
+  border-radius: 0.5rem;
+  background: rgb(var(--v-theme-surface));
+  color: rgba(var(--v-theme-on-surface), 0.62);
+  font-size: 0.72rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.site-summary-chip b {
+  color: rgba(var(--v-theme-on-surface), 0.9);
+  font-size: 0.8rem;
+}
+
+.site-summary-dot {
+  border-radius: 999px;
+  block-size: 0.45rem;
+  flex: 0 0 auto;
+  inline-size: 0.45rem;
+}
+
+.site-summary-dot--ok {
+  background: rgb(var(--v-theme-success));
+}
+
+.site-summary-dot--slow {
+  background: rgb(var(--v-theme-warning));
+}
+
+.site-summary-dot--failed {
+  background: rgb(var(--v-theme-error));
+}
+
+.site-toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  margin-block-end: 0.9rem;
+  padding: 0.55rem 0.75rem;
+  border: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
+  border-radius: 0.7rem;
+  background: rgb(var(--v-theme-surface));
+}
+
+.site-search {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-inline-size: 14rem;
+  height: 1.9rem;
+  padding-inline: 0.6rem;
+  border: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
+  border-radius: 0.45rem;
+  background: rgba(var(--v-theme-on-surface), 0.02);
+  color: rgba(var(--v-theme-on-surface), 0.5);
+}
+
+.site-search input {
+  inline-size: 100%;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: rgba(var(--v-theme-on-surface), 0.86);
+  font-size: 0.75rem;
+}
+
+.site-filter-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  height: 1.9rem;
+  padding-inline: 0.7rem;
+  border: 0;
+  border-radius: 0.45rem;
+  background: rgba(var(--v-theme-on-surface), 0.055);
+  color: rgba(var(--v-theme-on-surface), 0.62);
+  cursor: pointer;
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.site-filter-chip em {
+  color: rgba(var(--v-theme-on-surface), 0.4);
+  font-size: 0.65rem;
+  font-style: normal;
+}
+
+.site-filter-chip--active {
+  background: rgba(var(--v-theme-primary), 0.12);
+  color: rgb(var(--v-theme-primary));
+}
+
+.site-filter-chip--active em {
+  color: rgb(var(--v-theme-primary));
+}
+
+.site-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  block-size: 1.9rem;
+  inline-size: 1.9rem;
+  border: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
+  border-radius: 0.45rem;
+  background: transparent;
+  color: rgba(var(--v-theme-on-surface), 0.5);
+  cursor: pointer;
+}
+
+.site-icon-btn--active,
+.site-icon-btn--sorting {
+  border-color: rgba(var(--v-theme-primary), 0.35);
+  background: rgba(var(--v-theme-primary), 0.1);
+  color: rgb(var(--v-theme-primary));
+}
+
+.site-toolbar-spacer {
+  flex: 1;
+}
+
+.site-sort-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  height: 1.9rem;
+  padding-inline: 0.7rem;
+  border: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
+  border-radius: 0.45rem;
+  background: transparent;
+  color: rgba(var(--v-theme-on-surface), 0.62);
+  cursor: pointer;
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+@media (width <= 1279px) {
+  .site-summary {
+    display: none;
+  }
+}
+</style>

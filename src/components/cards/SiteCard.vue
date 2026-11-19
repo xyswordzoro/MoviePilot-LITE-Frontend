@@ -6,7 +6,7 @@ import { useI18n } from 'vue-i18n'
 import api from '@/api'
 import type { ApiResponse, Site, SiteStatistic, SiteUserData } from '@/api/types'
 import { isNullOrEmptyObject } from '@/@core/utils'
-import { formatFileSize } from '@/@core/utils/formatters'
+import { formatFileSize, formatDateDifference } from '@/@core/utils/formatters'
 import { useConfirm } from '@/composables/useConfirm'
 import { getCachedSiteIcon } from '@/utils/siteIconCache'
 import { useDisplay } from 'vuetify'
@@ -190,6 +190,43 @@ const statColor = computed(() => {
   return 'secondary'
 })
 
+// 状态徽章文案
+const statusLabel = computed(() => {
+  if (statColor.value === 'error') return t('site.statusFailed')
+  if (statColor.value === 'warning') return t('site.statusSlow')
+  if (statColor.value === 'success') return t('site.statusOk')
+  return t('site.statusUnknown')
+})
+
+const statusTone = computed(() => {
+  if (statColor.value === 'error') return 'failed'
+  if (statColor.value === 'warning') return 'slow'
+  if (statColor.value === 'success') return 'ok'
+  return 'unknown'
+})
+
+// 分享率优先使用站点用户数据，缺失时按上传/下载计算。
+const shareRatio = computed(() => {
+  const ratio = cardProps.data?.ratio
+  if (typeof ratio === 'number' && ratio > 0) return ratio.toFixed(2)
+
+  const upload = cardProps.data?.upload || 0
+  const download = cardProps.data?.download || 0
+  if (!download) return upload ? '∞' : '-'
+
+  return (upload / download).toFixed(2)
+})
+
+// 最近一次站点检查时间
+const lastCheckText = computed(() => {
+  const statsDate = cardProps.stats?.lst_mod_date
+  const userDataDate = cardProps.data?.updated_time
+  const date = statsDate || userDataDate
+  if (!date) return t('site.connectionUnknown')
+
+  return formatDateDifference(date)
+})
+
 // 数据百分比计算
 const getMaxDataValue = computed(() => {
   // 获取站点数据中的最大值作为基准
@@ -246,9 +283,6 @@ onMounted(() => {
         :class="[
           cardProps.site?.is_active ? '' : 'opacity-70',
           {
-            'border-error': statColor === 'error',
-            'border-warning': statColor === 'warning',
-            'border-success': statColor === 'success',
             'cursor-pointer site-card--hoverable': !cardProps.sortable,
             'cursor-move': cardProps.sortable,
             'site-card--sortable': cardProps.sortable,
@@ -260,19 +294,14 @@ onMounted(() => {
         :hover="!cardProps.sortable"
         @click="handleCardClick"
       >
-        <!-- 装饰性状态指示器 -->
-        <div v-if="cardProps.site?.is_active" class="site-status-indicator" :class="statColor"></div>
-
-        <!-- 主体部分 -->
-        <div class="relative z-1 flex flex-1 flex-col p-3 pr-12">
-          <!-- 顶部：图标和站点名称 -->
-          <div class="mb-1 flex min-w-0 items-center gap-2">
-            <!-- 站点图标 -->
+        <div class="site-card-body">
+          <!-- 顶部：图标、名称、状态与操作 -->
+          <div class="site-card-head">
             <VAvatar
               tile
               rounded="lg"
-              size="32"
-              class="shrink-0"
+              size="38"
+              class="site-card-logo shrink-0"
               :class="{ 'cursor-move': cardProps.sortable && display.mdAndUp.value }"
             >
               <VImg :src="siteIcon" class="w-full h-full" :alt="cardProps.site?.name" cover>
@@ -284,158 +313,101 @@ onMounted(() => {
               </VImg>
             </VAvatar>
 
-            <!-- 站点名称和特性图标 -->
-            <div class="flex min-w-0 flex-1 items-center gap-2">
-              <h3 class="min-w-0 flex-1 truncate text-lg font-semibold leading-tight">{{ cardProps.site?.name }}</h3>
-
-              <!-- 站点特性图标 -->
-              <div class="ml-auto flex shrink-0 items-center gap-2">
-                <div
-                  v-if="cardProps.site?.limit_interval"
-                  :class="cardProps.sortable ? '' : 'hover:bg-primary/8 transition-colors'"
-                >
-                  <VIcon
-                    icon="mdi-speedometer"
-                    size="16"
-                    color="primary"
-                    :class="cardProps.sortable ? 'opacity-85' : 'opacity-85 hover:opacity-100'"
-                  />
-                </div>
-                <div
-                  v-if="cardProps.site?.proxy"
-                  :class="cardProps.sortable ? '' : 'hover:bg-primary/8 transition-colors'"
-                >
-                  <VIcon
-                    icon="mdi-network-outline"
-                    size="16"
-                    color="primary"
-                    :class="cardProps.sortable ? 'opacity-85' : 'opacity-85 hover:opacity-100'"
-                  />
-                </div>
-                <div
-                  v-if="cardProps.site?.render"
-                  :class="cardProps.sortable ? '' : 'hover:bg-primary/8 transition-colors'"
-                >
-                  <VIcon
-                    icon="mdi-apple-safari"
-                    size="16"
-                    color="primary"
-                    :class="cardProps.sortable ? 'opacity-85' : 'opacity-85 hover:opacity-100'"
-                  />
-                </div>
-                <div
-                  v-if="cardProps.site?.filter"
-                  :class="cardProps.sortable ? '' : 'hover:bg-primary/8 transition-colors'"
-                >
-                  <VIcon
-                    icon="mdi-filter-cog-outline"
-                    size="16"
-                    color="primary"
-                    :class="cardProps.sortable ? 'opacity-85' : 'opacity-85 hover:opacity-100'"
-                  />
-                </div>
+            <div class="site-card-title">
+              <div class="site-card-name-row">
+                <h3 class="site-card-name">{{ cardProps.site?.name }}</h3>
+                <span class="site-status-badge" :class="`site-status-badge--${statusTone}`">
+                  <i></i>{{ statusLabel }}
+                </span>
               </div>
+              <div class="site-card-url" :title="cardProps.site?.url" @click.stop="handleSiteUrlClick">
+                {{ cardProps.site?.domain }}
+              </div>
+            </div>
+
+            <div v-if="!cardProps.sortable" class="site-card-features">
+              <VIcon v-if="cardProps.site?.limit_interval" icon="mdi-speedometer" size="13" title="限速" />
+              <VIcon v-if="cardProps.site?.proxy" icon="mdi-network-outline" size="13" title="代理" />
+              <VIcon v-if="cardProps.site?.render" icon="mdi-apple-safari" size="13" title="渲染" />
+              <VIcon v-if="cardProps.site?.filter" icon="mdi-filter-cog-outline" size="13" title="过滤" />
+            </div>
+
+            <VBtn v-if="!cardProps.sortable" icon size="x-small" variant="text" class="site-card-more" @click.stop>
+              <VIcon icon="mdi-dots-vertical" size="18" />
+              <VMenu activator="parent" :close-on-content-click="true" location="bottom end">
+                <VList density="compact">
+                  <VListItem @click="testSite">
+                    <template #prepend>
+                      <VIcon icon="mdi-access-point" size="18" />
+                    </template>
+                    <VListItemTitle>{{ t('site.testConnectivity') }}</VListItemTitle>
+                  </VListItem>
+                  <VListItem @click="handleSiteUserData">
+                    <template #prepend>
+                      <VIcon icon="mdi-chart-bell-curve" size="18" />
+                    </template>
+                    <VListItemTitle>{{ t('site.userData') }}</VListItemTitle>
+                  </VListItem>
+                  <VListItem @click="handleSiteUpdate">
+                    <template #prepend>
+                      <VIcon icon="mdi-refresh" size="18" />
+                    </template>
+                    <VListItemTitle>{{ t('site.updateCookie') }}</VListItemTitle>
+                  </VListItem>
+                  <VDivider class="my-1" />
+                  <VListItem @click="handleSiteEdit" base-color="info">
+                    <template #prepend>
+                      <VIcon icon="mdi-file-edit-outline" size="18" />
+                    </template>
+                    <VListItemTitle>{{ t('site.actions.edit') }}</VListItemTitle>
+                  </VListItem>
+                  <VListItem @click="deleteSiteInfo">
+                    <template #prepend>
+                      <VIcon icon="mdi-delete-outline" size="18" color="error" />
+                    </template>
+                    <VListItemTitle class="text-error">{{ t('site.deleteSite') }}</VListItemTitle>
+                  </VListItem>
+                </VList>
+              </VMenu>
+            </VBtn>
+          </div>
+
+          <!-- 上传 / 下载统计 -->
+          <div class="site-card-stats">
+            <div class="site-stat-row">
+              <span class="site-stat-label">↑ {{ t('site.upload') }}</span>
+              <span class="site-stat-value">{{ formatFileSize(cardProps.data?.upload || 0) }}</span>
+              <span class="site-stat-bar">
+                <i class="site-stat-bar__fill site-stat-bar__fill--upload" :style="{ width: `${getUploadPercent}%` }"></i>
+              </span>
+            </div>
+            <div class="site-stat-row">
+              <span class="site-stat-label">↓ {{ t('site.download') }}</span>
+              <span class="site-stat-value">{{ formatFileSize(cardProps.data?.download || 0) }}</span>
+              <span class="site-stat-bar">
+                <i
+                  class="site-stat-bar__fill site-stat-bar__fill--download"
+                  :style="{ width: `${getDownloadPercent}%` }"
+                ></i>
+              </span>
             </div>
           </div>
 
-          <!-- 中间部分：网址 -->
-          <div class="my-3">
-            <div class="min-w-0 truncate text-sm text-medium-emphasis" @click.stop="handleSiteUrlClick">
-              {{ cardProps.site?.url }}
-            </div>
-          </div>
+          <!-- 底部摘要与快捷操作 -->
+          <div class="site-card-foot">
+            <span class="site-ratio">{{ t('site.shareRatio') }} {{ shareRatio }}</span>
+            <span class="site-time">{{ lastCheckText }}</span>
 
-          <!-- 底部：数据统计 -->
-          <div class="flex-1 flex flex-col justify-end">
-            <!-- 更直观的上传下载数据条 -->
-            <div class="border-t mt-1.5 pt-1.5">
-              <!-- 上传数据 -->
-              <div class="flex items-center justify-between gap-3 mb-1.5">
-                <div class="text-sm text-medium-emphasis min-w-[70px]">
-                  <VIcon icon="mdi-arrow-up" size="14" color="info" class="mr-1" />
-                  <span>{{ formatFileSize(cardProps.data?.upload || 0) }}</span>
-                </div>
-                <div class="flex-grow h-1 rounded bg-on-surface/8 relative overflow-hidden">
-                  <VProgressLinear :model-value="getUploadPercent" color="info" height="4" rounded="lg" />
-                </div>
-              </div>
-
-              <!-- 下载数据 -->
-              <div class="flex items-center justify-between gap-3">
-                <div class="flex items-center text-[0.8rem] text-medium-emphasis min-w-[70px]">
-                  <VIcon icon="mdi-arrow-down" size="14" color="success" class="mr-1" />
-                  <span>{{ formatFileSize(cardProps.data?.download || 0) }}</span>
-                </div>
-                <div class="flex-grow h-1 rounded bg-on-surface/8 relative overflow-hidden">
-                  <VProgressLinear :model-value="getDownloadPercent" color="warning" height="4" rounded="lg" />
-                </div>
-              </div>
+            <div v-if="!cardProps.sortable" class="site-quick-actions">
+              <VBtn icon size="x-small" variant="text" :disabled="testButtonDisable" @click.stop="testSite">
+                <span class="site-test-dot" :class="statColor"></span>
+              </VBtn>
+              <VBtn icon size="x-small" variant="text" title="打开站点" @click.stop="openSitePage">
+                <VIcon icon="mdi-open-in-new" size="14" />
+              </VBtn>
             </div>
           </div>
         </div>
-
-        <!-- 右侧操作按钮区 -->
-        <VSheet
-          v-if="!cardProps.sortable"
-          class="site-card-actions absolute inset-y-0 right-0 z-20 flex flex-col py-2 px-1"
-        >
-          <!-- 测试按钮 -->
-          <VBtn
-            icon
-            variant="text"
-            density="comfortable"
-            class="mb-1 relative flex items-center justify-center rounded-full mx-auto"
-            :disabled="testButtonDisable"
-            @click.stop="testSite"
-            size="36"
-          >
-            <div class="relative flex items-center justify-center w-full h-full">
-              <div
-                class="w-[20px] h-[20px] rounded-full shadow-[inset_0_0_0_2px_rgba(var(--v-theme-on-surface),0.1)] pulse-dot"
-                :class="statColor"
-              ></div>
-            </div>
-            <div
-              v-if="testButtonDisable"
-              class="absolute inset-0 flex flex-col items-center justify-center bg-surface/95 rounded-full shadow-md animate-fade-in"
-            >
-              <div class="relative w-6 h-6">
-                <div class="spinner-circle"></div>
-              </div>
-            </div>
-          </VBtn>
-
-          <!-- 用户数据按钮 -->
-          <VBtn icon variant="text" @click.stop="handleSiteUserData" size="36">
-            <VIcon icon="mdi-chart-bell-curve" size="20" />
-          </VBtn>
-
-          <!-- 更新按钮 -->
-          <VBtn icon variant="text" @click.stop="handleSiteUpdate" size="36">
-            <VIcon icon="mdi-refresh" size="20" />
-          </VBtn>
-
-          <!-- 更多选项按钮 -->
-          <VBtn icon variant="text" class="mt-auto" size="36" @click.stop>
-            <VIcon icon="mdi-dots-vertical" size="20" />
-            <VMenu :activator="'parent'" :close-on-content-click="true" :location="'left'">
-              <VList>
-                <VListItem @click="handleSiteEdit" base-color="info">
-                  <template #prepend>
-                    <VIcon icon="mdi-file-edit-outline" size="20" />
-                  </template>
-                  <VListItemTitle>{{ t('site.actions.edit') }}</VListItemTitle>
-                </VListItem>
-                <VListItem @click="deleteSiteInfo">
-                  <template #prepend>
-                    <VIcon icon="mdi-delete-outline" size="20" color="error" />
-                  </template>
-                  <VListItemTitle class="text-error">{{ t('site.deleteSite') }}</VListItemTitle>
-                </VListItem>
-              </VList>
-            </VMenu>
-          </VBtn>
-        </VSheet>
       </VCard>
     </div>
   </div>
@@ -446,235 +418,264 @@ onMounted(() => {
   inline-size: 100%;
 }
 
+.site-card {
+  border: var(--app-card-light-border);
+  min-block-size: 168px;
+  border-radius: 14px;
+}
+
 .site-card-hover-area:hover .site-card--hoverable {
-  transform: translate3d(0, -0.25rem, 0);
+  border-color: rgba(var(--v-theme-primary), 0.32);
+  box-shadow: 0 8px 26px rgba(31, 35, 48, 0.08);
+  transform: translate3d(0, -0.15rem, 0);
 }
 
-.site-status-indicator {
-  position: absolute;
-  z-index: 1;
-  block-size: 2px;
-  inset-block-start: 0;
-  inset-inline: 0;
-  opacity: 0.5;
-  transition:
-    block-size 0.3s ease,
-    opacity 0.3s ease;
-}
-
-.site-status-indicator.error {
-  background: linear-gradient(90deg, transparent, rgba(var(--v-theme-error), 0.7), transparent);
-  box-shadow: 0 0 8px rgba(var(--v-theme-error), 0.3);
-}
-
-.site-status-indicator.warning {
-  background: linear-gradient(90deg, transparent, rgba(var(--v-theme-warning), 0.7), transparent);
-  box-shadow: 0 0 8px rgba(var(--v-theme-warning), 0.3);
-}
-
-.site-status-indicator.success {
-  background: linear-gradient(90deg, transparent, rgba(var(--v-theme-success), 0.7), transparent);
-  box-shadow: 0 0 8px rgba(var(--v-theme-success), 0.3);
-}
-
-.site-status-indicator.secondary {
-  background: linear-gradient(90deg, transparent, rgba(var(--v-theme-secondary), 0.7), transparent);
-  box-shadow: 0 0 8px rgba(var(--v-theme-secondary), 0.3);
-}
-
-/* 站点卡片悬停时状态指示器变化 */
-.site-card-hover-area:hover .site-card:not(.site-card--sortable) .site-status-indicator {
-  block-size: 2px;
-  opacity: 0.8;
-}
-
-/* 上传下载条样式 */
-.upload-bar {
-  animation: pulse-width 2s infinite;
-  background: linear-gradient(90deg, #4d79ff, #07f);
-  box-shadow: 0 0 4px rgba(0, 119, 255, 50%);
-}
-
-.download-bar {
-  animation: pulse-width 2s infinite;
-  background: linear-gradient(90deg, #42d392, #00b77e);
-  box-shadow: 0 0 4px rgba(0, 183, 126, 50%);
-}
-
-/* 测试状态点样式 */
-.pulse-dot::before {
-  position: absolute;
-  z-index: 1;
-  border-radius: 50%;
-  block-size: 70%;
-  content: '';
-  inline-size: 70%;
-  inset-block-start: 15%;
-  inset-inline-start: 15%;
-}
-
-.pulse-dot::after {
-  position: absolute;
-  z-index: 2;
-  border-radius: 50%;
+.site-card-body {
+  display: flex;
+  flex-direction: column;
   block-size: 100%;
-  content: '';
-  inline-size: 100%;
-  inset-block-start: 0;
-  inset-inline-start: 0;
+  padding: 13px 14px 11px;
 }
 
-.pulse-dot.error::before {
-  background-color: rgba(var(--v-theme-error), 1);
-  box-shadow: 0 0 10px rgba(var(--v-theme-error), 0.8);
+.site-card-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
 }
 
-.pulse-dot.error::after {
-  animation: pulse-animation-error 2s infinite;
-  box-shadow: 0 0 0 2px rgba(var(--v-theme-error), 0.3);
+.site-card-logo {
+  border: 1px solid rgba(var(--v-theme-on-surface), 0.08);
+  background: rgb(var(--v-theme-surface));
 }
 
-.pulse-dot.warning::before {
-  background-color: rgba(var(--v-theme-warning), 1);
-  box-shadow: 0 0 10px rgba(var(--v-theme-warning), 0.8);
+.site-card-title {
+  flex: 1;
+  min-inline-size: 0;
 }
 
-.pulse-dot.warning::after {
-  animation: pulse-animation-warning 2s infinite;
-  box-shadow: 0 0 0 2px rgba(var(--v-theme-warning), 0.3);
+.site-card-name-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-inline-size: 0;
 }
 
-.pulse-dot.success::before {
-  background-color: rgba(var(--v-theme-success), 1);
-  box-shadow: 0 0 10px rgba(var(--v-theme-success), 0.8);
+.site-card-name {
+  overflow: hidden;
+  margin: 0;
+  color: rgba(var(--v-theme-on-surface), 0.94);
+  font-size: 14px;
+  font-weight: 800;
+  line-height: 1.3;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.pulse-dot.success::after {
-  animation: pulse-animation-success 2s infinite;
-  box-shadow: 0 0 0 2px rgba(var(--v-theme-success), 0.3);
+.site-card-url {
+  overflow: hidden;
+  margin-block-start: 4px;
+  color: rgba(var(--v-theme-on-surface), 0.46);
+  cursor: pointer;
+  font-size: 10.5px;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.pulse-dot.secondary::before {
-  background-color: rgba(var(--v-theme-secondary), 1);
-  box-shadow: 0 0 10px rgba(var(--v-theme-secondary), 0.8);
+.site-card-url:hover {
+  color: rgb(var(--v-theme-primary));
 }
 
-.pulse-dot.secondary::after {
-  animation: pulse-animation-secondary 2s infinite;
-  box-shadow: 0 0 0 2px rgba(var(--v-theme-secondary), 0.3);
+.site-status-badge {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 4px;
+  border-radius: 5px;
+  font-size: 9.5px;
+  font-weight: 800;
+  line-height: 1.5;
+  padding: 1px 6px;
+  white-space: nowrap;
 }
 
-/* 加载动画 */
-.spinner-circle {
-  position: absolute;
-  border: 1px solid rgba(var(--v-theme-primary), 0.2);
-  border-radius: 50%;
-  animation: spin 0.8s linear infinite;
-  block-size: 100%;
-  border-block-start-color: rgba(var(--v-theme-primary), 1);
-  inline-size: 100%;
+.site-status-badge i {
+  border-radius: 999px;
+  block-size: 5px;
+  inline-size: 5px;
 }
 
-/* 动画关键帧 */
-@keyframes pulse-width {
-  0%,
-  100% {
-    opacity: 0.85;
-    transform: scaleX(0.95);
-  }
-
-  50% {
-    opacity: 1;
-    transform: scaleX(1.05);
-  }
+.site-status-badge--ok {
+  background: rgba(var(--v-theme-success), 0.12);
+  color: rgb(var(--v-theme-success));
 }
 
-@keyframes pulse-animation-error {
-  0% {
-    box-shadow: 0 0 0 0 rgba(var(--v-theme-error), 0.6);
-  }
-
-  70% {
-    box-shadow: 0 0 0 10px rgba(var(--v-theme-error), 0);
-  }
-
-  100% {
-    box-shadow: 0 0 0 0 rgba(var(--v-theme-error), 0);
-  }
+.site-status-badge--ok i {
+  background: rgb(var(--v-theme-success));
 }
 
-@keyframes pulse-animation-warning {
-  0% {
-    box-shadow: 0 0 0 0 rgba(var(--v-theme-warning), 0.6);
-  }
-
-  70% {
-    box-shadow: 0 0 0 10px rgba(var(--v-theme-warning), 0);
-  }
-
-  100% {
-    box-shadow: 0 0 0 0 rgba(var(--v-theme-warning), 0);
-  }
+.site-status-badge--slow {
+  background: rgba(var(--v-theme-warning), 0.14);
+  color: rgb(var(--v-theme-warning));
 }
 
-@keyframes pulse-animation-success {
-  0% {
-    box-shadow: 0 0 0 0 rgba(var(--v-theme-success), 0.6);
-  }
-
-  70% {
-    box-shadow: 0 0 0 10px rgba(var(--v-theme-success), 0);
-  }
-
-  100% {
-    box-shadow: 0 0 0 0 rgba(var(--v-theme-success), 0);
-  }
+.site-status-badge--slow i {
+  background: rgb(var(--v-theme-warning));
 }
 
-@keyframes pulse-animation-secondary {
-  0% {
-    box-shadow: 0 0 0 0 rgba(var(--v-theme-secondary), 0.6);
-  }
-
-  70% {
-    box-shadow: 0 0 0 10px rgba(var(--v-theme-secondary), 0);
-  }
-
-  100% {
-    box-shadow: 0 0 0 0 rgba(var(--v-theme-secondary), 0);
-  }
+.site-status-badge--failed {
+  background: rgba(var(--v-theme-error), 0.1);
+  color: rgb(var(--v-theme-error));
 }
 
-@keyframes spin {
-  0% {
-    transform: rotate(0deg);
-  }
-
-  100% {
-    transform: rotate(360deg);
-  }
+.site-status-badge--failed i {
+  background: rgb(var(--v-theme-error));
 }
 
-@keyframes fade-in {
-  from {
-    opacity: 0;
-  }
-
-  to {
-    opacity: 1;
-  }
+.site-status-badge--unknown {
+  background: rgba(var(--v-theme-on-surface), 0.07);
+  color: rgba(var(--v-theme-on-surface), 0.56);
 }
 
-.site-card-actions {
-  opacity: 0;
-  transform: translateX(100%);
-  transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
-  visibility: hidden;
+.site-status-badge--unknown i {
+  background: rgba(var(--v-theme-on-surface), 0.4);
 }
 
-.site-card-hover-area:hover .site-card-actions {
+.site-card-features {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 4px;
+  margin-block-start: 2px;
+  color: rgba(var(--v-theme-primary), 0.58);
+}
+
+.site-card-more {
+  flex: 0 0 auto;
+  margin-block-start: -4px;
+  margin-inline-end: -6px;
+  color: rgba(var(--v-theme-on-surface), 0.36);
+}
+
+.site-card-stats {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-block-start: 14px;
+  padding-block-start: 11px;
+  border-block-start: 1px solid rgba(var(--v-theme-on-surface), 0.06);
+}
+
+.site-stat-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-inline-size: 0;
+}
+
+.site-stat-label {
+  flex: 0 0 auto;
+  color: rgba(var(--v-theme-on-surface), 0.5);
+  font-size: 10.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.site-stat-value {
+  flex: 0 0 auto;
+  color: rgba(var(--v-theme-on-surface), 0.86);
+  font-size: 11.5px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.site-stat-bar {
+  flex: 1 1 auto;
+  overflow: hidden;
+  height: 5px;
+  border-radius: 999px;
+  background: rgba(var(--v-theme-on-surface), 0.06);
+}
+
+.site-stat-bar__fill {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+}
+
+.site-stat-bar__fill--upload {
+  background: linear-gradient(90deg, #8b7cf1, #6a5bd8);
+}
+
+.site-stat-bar__fill--download {
+  background: linear-gradient(90deg, #f2b84b, #e69a16);
+}
+
+.site-card-foot {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-block-start: auto;
+  padding-block-start: 11px;
+}
+
+.site-ratio {
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: rgba(var(--v-theme-on-surface), 0.05);
+  color: rgba(var(--v-theme-on-surface), 0.62);
+  font-size: 9.5px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.site-time {
+  margin-inline-start: auto;
+  color: rgba(var(--v-theme-on-surface), 0.42);
+  font-size: 9.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.site-quick-actions {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 1px;
+  margin-inline-end: -4px;
+  opacity: 0.55;
+}
+
+.site-card:hover .site-quick-actions {
   opacity: 1;
-  transform: translateX(0);
-  visibility: visible;
+}
+
+.site-test-dot {
+  border-radius: 999px;
+  block-size: 7px;
+  inline-size: 7px;
+}
+
+.site-test-dot.success {
+  background: rgb(var(--v-theme-success));
+  box-shadow: 0 0 0 3px rgba(var(--v-theme-success), 0.14);
+}
+
+.site-test-dot.warning {
+  background: rgb(var(--v-theme-warning));
+  box-shadow: 0 0 0 3px rgba(var(--v-theme-warning), 0.14);
+}
+
+.site-test-dot.error {
+  background: rgb(var(--v-theme-error));
+  box-shadow: 0 0 0 3px rgba(var(--v-theme-error), 0.12);
+}
+
+.site-test-dot.secondary {
+  background: rgba(var(--v-theme-on-surface), 0.36);
+}
+
+.site-card--sortable {
+  cursor: move;
 }
 </style>
