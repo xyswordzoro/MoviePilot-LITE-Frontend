@@ -204,6 +204,63 @@ const PluginRatings = ref<{ [key: string]: PluginRating }>({})
 // 插件市场刷新状态
 const isMarketRefreshing = ref(false)
 
+// 市场列表本地快照：关闭网页/退出登录再打开时先渲染旧数据，后台再刷新。
+// 只保存列表展示需要的字段，避免 800KB 的完整响应全部落盘。
+const PLUGIN_MARKET_SNAPSHOT_KEY = 'MP_PluginMarketSnapshot'
+const PLUGIN_MARKET_SNAPSHOT_TTL_MS = 7 * 24 * 60 * 60 * 1000
+
+function loadMarketSnapshot(): Plugin[] {
+  try {
+    const raw = localStorage.getItem(PLUGIN_MARKET_SNAPSHOT_KEY)
+    if (!raw) return []
+    const parsed = JSON.parse(raw) as { savedAt?: number; items?: Plugin[] }
+    if (!parsed?.items?.length) return []
+    if (Date.now() - Number(parsed.savedAt || 0) > PLUGIN_MARKET_SNAPSHOT_TTL_MS) {
+      localStorage.removeItem(PLUGIN_MARKET_SNAPSHOT_KEY)
+      return []
+    }
+    return parsed.items
+  } catch (error) {
+    console.warn('读取插件市场快照失败:', error)
+    return []
+  }
+}
+
+function saveMarketSnapshot(items: Plugin[]) {
+  if (!items.length) return
+  try {
+    const slim = items.map(item => ({
+      id: item.id,
+      plugin_name: item.plugin_name,
+      plugin_desc: item.plugin_desc,
+      plugin_icon: item.plugin_icon,
+      plugin_version: item.plugin_version,
+      plugin_author: item.plugin_author,
+      plugin_label: item.plugin_label,
+      author_url: item.author_url,
+      repo_url: item.repo_url,
+      installed: item.installed,
+      state: item.state,
+      has_page: item.has_page,
+      has_update: item.has_update,
+      system_version_compatible: item.system_version_compatible,
+      system_version_message: item.system_version_message,
+      system_version: item.system_version,
+      auth_level: item.auth_level,
+      install_count: item.install_count,
+      add_time: item.add_time,
+      is_local: item.is_local,
+    }))
+    localStorage.setItem(
+      PLUGIN_MARKET_SNAPSHOT_KEY,
+      JSON.stringify({ savedAt: Date.now(), items: slim }),
+    )
+  } catch (error) {
+    // 超出 localStorage 配额等情况不阻断主流程
+    console.warn('保存插件市场快照失败:', error)
+  }
+}
+
 // 每类远程快照独立管理 writer 代际，旧请求只能完成自身 Promise，不能覆盖新状态。
 let installedWriterGeneration = 0
 let marketWriterGeneration = 0
@@ -971,13 +1028,31 @@ function mergeMarketMetadataIntoInstalled() {
   })
 }
 
+// 市场清单请求是否进行中：避免首次加载未完成时切换页签再发一次请求
+let marketFetchInFlight = false
+
+/** 根据当前市场列表重建作者/标签/仓库过滤选项。 */
+function rebuildMarketFilterOptions() {
+  authorFilterOptions.value = []
+  labelFilterOptions.value = []
+  repoFilterOptions.value = []
+  marketList.value.forEach(initOptions)
+}
+
 // 获取未安装插件列表数据
 async function fetchUninstalledPlugins(force: boolean = false, context: KeepAliveRefreshContext = {}) {
+  // 市场清单后端每次都会重新拉取 GitHub，仅在首次加载、手动刷新或页面内
+  // 明确触发（安装/卸载/市场配置变化）时获取；keep-alive 静默刷新直接复用已有数据。
+  // source=initial 表示已用本地快照秒开，允许后台静默更新一次。
+  if (!force && isAppMarketLoaded.value && context.silent && context.source !== 'initial') return
+  if (marketFetchInFlight) return
+
   const generation = ++marketWriterGeneration
   if (!context.silent || !isAppMarketLoaded.value) {
     marketLoadError.value = false
   }
 
+  marketFetchInFlight = true
   try {
     const marketResponse: Plugin[] = await api.get('plugin/', {
       params: {
@@ -994,18 +1069,19 @@ async function fetchUninstalledPlugins(force: boolean = false, context: KeepAliv
     // 排除已安装且有更新的，上面的问题在于"本地存在未安装的旧版本插件且云端有更新时"不会在插件市场展示
     marketList.value = uninstalledList.value.filter(item => !(item.has_update && item.installed))
     // 初始化过滤选项
-    authorFilterOptions.value = []
-    labelFilterOptions.value = []
-    repoFilterOptions.value = []
-    marketList.value.forEach(initOptions)
+    rebuildMarketFilterOptions()
     // 设置APP市场加载完成
     isAppMarketLoaded.value = true
     marketLoadError.value = false
+    // 保存本地快照，供下次打开页面秒开
+    saveMarketSnapshot(marketResponse)
   } catch (error) {
     console.error(error)
     if (generation === marketWriterGeneration && !isAppMarketLoaded.value) {
       marketLoadError.value = true
     }
+  } finally {
+    marketFetchInFlight = false
   }
 }
 
@@ -1099,10 +1175,23 @@ function applyPluginRating(pluginRating: PluginRating) {
   )
 }
 
+// 用本地快照先行渲染市场列表，返回是否命中快照
+function restoreMarketSnapshot(): boolean {
+  const items = loadMarketSnapshot()
+  if (!items.length) return false
+  uninstalledList.value = items
+  mergeMarketMetadataIntoInstalled()
+  marketList.value = items.filter(item => !(item.has_update && item.installed))
+  rebuildMarketFilterOptions()
+  isAppMarketLoaded.value = true
+  marketLoadError.value = false
+  return true
+}
+
 // 加载所有数据
-async function refreshData(context: KeepAliveRefreshContext = {}) {
+async function refreshData(context: KeepAliveRefreshContext = {}, marketForce = false) {
   await fetchInstalledPlugins(context)
-  await fetchUninstalledPlugins(false, context)
+  await fetchUninstalledPlugins(marketForce, context)
   await getPluginMarketMetrics()
   // 重新加载文件夹配置，确保分身插件能正确显示在文件夹中
   await loadPluginFolders()
@@ -1180,8 +1269,8 @@ async function pluginInstalled() {
 
 // 插件市场设置完成
 function marketSettingDone() {
-  // 重新加载数据
-  refreshData()
+  // 市场配置已变化：强制绕过缓存重新拉取一次
+  refreshData({}, true)
 }
 
 // 手动刷新插件市场
@@ -1268,7 +1357,9 @@ function loadMarketMore({ done }: { done: (status: 'ok' | 'empty' | 'loading' | 
 onMounted(async () => {
   await loadPluginOrderConfig()
   await loadPluginFolders() // 加载文件夹配置
-  await refreshData()
+  // 优先用本地快照渲染市场，后台再静默更新，避免每次打开都等接口
+  const hasSnapshot = restoreMarketSnapshot()
+  await refreshData(hasSnapshot ? { silent: true, source: 'initial' } : {})
   if (activeTab.value != 'market' && pluginId.value) {
     // 找到这个插件
     const plugin = dataList.value.find(item => item.id === pluginId.value)

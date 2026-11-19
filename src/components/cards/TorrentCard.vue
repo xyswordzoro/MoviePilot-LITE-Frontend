@@ -5,6 +5,8 @@ import api from '@/api'
 import type { Context } from '@/api/types'
 import { isNullOrEmptyObject } from '@/@core/utils'
 import { getCachedSiteIcon } from '@/utils/siteIconCache'
+import { buildTorrentSpecs } from '@/utils/torrentSpecs'
+import { resolveTorrentTitle } from '@/utils/torrentTitle'
 import { downloadedTorrentMap, markTorrentDownloaded } from '@/utils/torrentDownloadCache'
 import { openSharedDialog } from '@/composables/useSharedDialog'
 
@@ -35,6 +37,24 @@ const downloadItem = ref(props.torrent)
 const siteIcons = ref<Record<number, string>>({})
 
 const isDownloaded = computed(() => Boolean(torrent.value?.enclosure && downloadedTorrentMap[torrent.value.enclosure]))
+
+// 精简后的关键规格（分辨率/编码/来源/字幕等），避免整排彩色标签
+const specInfo = computed(() => buildTorrentSpecs(torrent.value, meta.value))
+
+// 站点发布名常为英文，优先显示中文作品名
+const displayTitle = computed(() => resolveTorrentTitle(media.value, meta.value, torrent.value))
+
+// 标题右侧的季集提示，例如「第 13 集」「第 1-219 集」
+const episodeLabel = computed(() => {
+  const text = meta.value?.season_episode
+  if (!text) return ''
+  const match = text.match(/^S(\d+)(?:\s*E(\d+)(?:\s*-\s*E?(\d+))?)?$/i)
+  if (!match) return ''
+  const [, season, start, end] = match
+  if (start && end) return `第 ${Number(start)}-${Number(end)} 集`
+  if (start) return `第 ${Number(start)} 集`
+  return `第 ${Number(season)} 季`
+})
 
 // 添加下载成功
 function addDownloadSuccess(url: string) {
@@ -72,16 +92,16 @@ async function handleAddDownload(item: Context | null = null) {
   if (item && !isNullOrEmptyObject(item)) {
     downloadItem.value = item
   }
+  const downloadTitle = resolveTorrentTitle(
+    downloadItem.value?.media_info,
+    downloadItem.value?.meta_info,
+    downloadItem.value?.torrent_info,
+  )
   // 打开下载对话框
   openSharedDialog(
     AddDownloadDialog,
     {
-      title: [
-        downloadItem.value?.media_info?.title_year || downloadItem.value?.meta_info?.name,
-        downloadItem.value?.meta_info?.season_episode,
-      ]
-        .filter(Boolean)
-        .join(' '),
+      title: [downloadTitle, downloadItem.value?.meta_info?.season_episode].filter(Boolean).join(' '),
       media: downloadItem.value?.media_info,
       torrent: downloadItem.value?.torrent_info,
     },
@@ -153,174 +173,94 @@ watch(
       :class="{ 'border-success border-2 opacity-85': isDownloaded }"
       hover
     >
-      <!-- 优惠标签 -->
-      <div
-        v-if="torrent?.downloadvolumefactor !== 1 || torrent?.uploadvolumefactor !== 1"
-        class="discount-banner text-white px-2 py-1 text-sm font-weight-bold rounded-bl-lg"
-        :class="getPromotionClass(torrent?.downloadvolumefactor, torrent?.uploadvolumefactor)"
-      >
-        {{ torrent?.volume_factor }}
-      </div>
-
-      <!-- 媒体标题 -->
-      <VCardItem class="pt-3 pb-0">
-        <div class="d-flex flex-row flex-wrap justify-start align-center mb-2 pr-8">
-          <span class="text-h6 font-weight-bold me-2">
-            {{ media?.title ?? meta?.name }}
-          </span>
+      <div class="card-body pa-3 d-flex flex-column h-100">
+        <!-- 集数 + 更多来源 + 促销 -->
+        <div class="card-top d-flex align-center">
           <VChip
             v-if="meta?.season_episode"
-            class="chip-season rounded-sm font-weight-bold"
-            variant="elevated"
-            size="small"
-          >
-            {{ meta?.season_episode }}
-          </VChip>
-        </div>
-
-        <!-- 站点信息条 -->
-        <div class="d-flex justify-space-between align-center flex-wrap">
-          <div class="d-flex align-center">
-            <VImg
-              v-if="siteIcons[torrent?.site || 0]"
-              :src="siteIcons[torrent?.site || 0]"
-              :alt="torrent?.site_name"
-              class="mr-2 rounded"
-              width="20"
-              height="20"
-            />
-            <VAvatar v-else size="20" class="mr-2 text-caption bg-surface-variant" color="surface-variant">
-              {{ torrent?.site_name?.substring(0, 1) }}
-            </VAvatar>
-            <span class="font-weight-bold text-body-2">{{ torrent?.site_name }}</span>
-          </div>
-
-          <div class="d-flex align-center gap-3">
-            <span v-if="torrent?.seeders" class="d-flex align-center font-weight-bold">
-              <VIcon size="small" color="success" icon="mdi-arrow-up" class="mr-1"></VIcon>
-              {{ torrent?.seeders }}
-            </span>
-            <span v-if="torrent?.peers" class="d-flex align-center font-weight-bold">
-              <VIcon size="small" color="warning" icon="mdi-arrow-down" class="mr-1"></VIcon>
-              {{ torrent?.peers }}
-            </span>
-          </div>
-        </div>
-      </VCardItem>
-
-      <!-- 种子内容 -->
-      <VCardText class="d-flex flex-column flex-grow-1 pa-3 overflow-hidden">
-        <!-- 种子标题 -->
-        <div class="text-subtitle-2 text-high-emphasis font-weight-medium mb-1 break-all" :title="torrent?.title">
-          {{ torrent?.title }}
-        </div>
-
-        <!-- 种子描述 -->
-        <div
-          v-if="meta?.subtitle || torrent?.description"
-          class="text-body-2 text-medium-emphasis mb-2 break-all"
-          :title="meta?.subtitle || torrent?.description"
-        >
-          {{ meta?.subtitle || torrent?.description }}
-        </div>
-
-        <!-- 发布时间 -->
-        <div v-if="torrent?.pubdate" class="d-flex align-center justify-start mb-2">
-          <VIcon size="small" color="grey" icon="mdi-clock-outline" class="me-1"></VIcon>
-          <span class="text-sm text-medium-emphasis">{{ formatDateDifference(torrent.pubdate) }}</span>
-        </div>
-
-        <!-- 资源标签区 -->
-        <div class="d-flex flex-wrap gap-1 mb-2">
-          <!-- 流媒体平台 -->
-          <VChip v-if="meta?.web_source" class="chip-web-source rounded-sm" size="x-small" variant="elevated">
-            {{ meta?.web_source }}
-          </VChip>
-
-          <!-- 版本标签 -->
-          <VChip v-if="meta?.edition" class="chip-edition rounded-sm" size="x-small" variant="elevated">
-            {{ meta?.edition }}
-          </VChip>
-
-          <!-- 分辨率标签 -->
-          <VChip v-if="meta?.resource_pix" class="chip-resolution rounded-sm" size="x-small" variant="elevated">
-            {{ meta?.resource_pix }}
-          </VChip>
-
-          <!-- 编码标签 -->
-          <VChip v-if="meta?.video_encode" class="chip-codec rounded-sm" size="x-small" variant="elevated">
-            {{ meta?.video_encode }}
-          </VChip>
-
-          <!-- 制作组标签 -->
-          <VChip v-if="meta?.resource_team" class="chip-team rounded-sm" size="x-small" variant="elevated">
-            {{ meta?.resource_team }}
-          </VChip>
-
-          <!-- 其他标签 -->
-          <VChip
-            v-for="(label, index) in torrent?.labels"
-            :key="index"
-            class="chip-label rounded-sm"
+            class="chip-season font-weight-bold"
             size="x-small"
-            variant="elevated"
+            variant="flat"
           >
-            {{ label }}
+            {{ meta.season_episode }}
           </VChip>
-
-          <!-- 特殊标签 -->
-          <VChip v-if="torrent?.hit_and_run" class="chip-hr rounded-sm" size="x-small" variant="elevated">H&R</VChip>
-          <VChip v-if="torrent?.freedate_diff" class="chip-expire rounded-sm" size="x-small" variant="elevated">
-            {{ torrent?.freedate_diff }}
-          </VChip>
-        </div>
-      </VCardText>
-
-      <!-- 卡片底部信息 -->
-      <VCardActions class="border-t border-opacity-10 mt-auto pa-2">
-        <div v-if="props.more && props.more.length > 0">
+          <VSpacer />
           <VBtn
+            v-if="props.more && props.more.length > 0"
+            size="x-small"
             variant="text"
             color="primary"
-            size="small"
-            class="pa-1 d-flex align-center"
+            class="more-sources-btn pa-0"
             @click.stop="openMoreTorrentsDialog"
           >
-            <VIcon icon="mdi-chevron-down" size="small" class="mr-1"></VIcon>
-            更多来源 ({{ props.more.length }})
+            <VIcon icon="mdi-layers-outline" size="13" class="me-1" />
+            更多 {{ props.more.length }}
           </VBtn>
-        </div>
-
-        <VSpacer />
-
-        <!-- 体积和详情按钮并排 -->
-        <div class="d-flex align-center">
-          <VChip v-if="torrent?.size" color="primary" size="x-small" variant="elevated" class="rounded-sm mr-2">
-            {{ formatFileSize(torrent.size) }}
+          <VChip
+            v-if="torrent?.downloadvolumefactor !== 1 || torrent?.uploadvolumefactor !== 1"
+            class="promo-chip text-white"
+            :class="getPromotionClass(torrent?.downloadvolumefactor, torrent?.uploadvolumefactor)"
+            size="x-small"
+            variant="flat"
+            :title="torrent?.volume_factor"
+          >
+            {{ torrent?.volume_factor }}
           </VChip>
-          <VBtn icon size="small" variant="text" color="primary" @click.stop="openTorrentDetail()">
-            <VIcon icon="mdi-information-outline"></VIcon>
+        </div>
+
+        <!-- 标题 + 季集 -->
+        <div class="card-title text-truncate" :title="`${displayTitle} ${episodeLabel}`.trim()">
+          {{ displayTitle }}
+          <span v-if="episodeLabel" class="episode-name">{{ episodeLabel }}</span>
+        </div>
+
+        <!-- 关键规格 -->
+        <div class="spec-row d-flex flex-wrap align-center">
+          <VChip
+            v-for="spec in specInfo.specs"
+            :key="spec.text"
+            class="spec-chip"
+            :class="`spec-${spec.tone}`"
+            size="x-small"
+            variant="flat"
+          >
+            {{ spec.text }}
+          </VChip>
+          <span v-if="specInfo.extra" class="spec-more">+{{ specInfo.extra }}</span>
+        </div>
+
+        <!-- 站点 / 做种 / 大小 / 时间 -->
+        <div class="card-meta mt-auto d-flex align-center">
+          <span class="site text-truncate">{{ torrent?.site_name }}</span>
+          <span class="seed">↑ {{ torrent?.seeders ?? 0 }}</span>
+          <span class="peer">↓ {{ torrent?.peers ?? 0 }}</span>
+          <VSpacer />
+          <span v-if="torrent?.size" class="size">{{ formatFileSize(torrent.size) }}</span>
+          <span v-if="torrent?.pubdate" class="time">{{ formatDateDifference(torrent.pubdate) }}</span>
+          <VBtn
+            icon
+            size="x-small"
+            variant="text"
+            class="detail-btn"
+            title="查看详情"
+            @click.stop="openTorrentDetail()"
+          >
+            <VIcon icon="mdi-information-outline" size="14" />
           </VBtn>
         </div>
-      </VCardActions>
+      </div>
     </VCard>
   </div>
 </template>
 
 <style scoped>
-.discount-banner {
-  position: absolute;
-  inset-block-start: 0;
-  inset-inline-end: 0;
-}
-
 .torrent-card-hover-area {
   inline-size: 100%;
 }
 
-/* 卡片悬停效果 */
 .torrent-card {
   border: var(--app-card-light-border);
+  min-block-size: 150px;
 }
 
 .torrent-card-hover-area:hover .torrent-card {
@@ -328,76 +268,137 @@ watch(
   transform: translate3d(0, -0.25rem, 0);
 }
 
-/* 优惠标签样式 */
+.card-body {
+  gap: 10px;
+  padding: 14px !important;
+}
+
+.chip-season {
+  background-color: rgba(var(--v-theme-primary), 0.12);
+  color: rgb(var(--v-theme-primary));
+  font-size: 11px;
+  letter-spacing: 0;
+}
+
+.card-title {
+  color: rgba(var(--v-theme-on-surface), 0.96);
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+.episode-name {
+  color: rgba(var(--v-theme-on-surface), 0.56);
+  font-size: 12.5px;
+  font-weight: 400;
+}
+
+.spec-row {
+  gap: 5px;
+}
+
+.spec-chip,
+.promo-chip {
+  block-size: 19px;
+  font-size: 11px !important;
+  letter-spacing: 0;
+  padding-inline: 7px !important;
+}
+
+.spec-resolution {
+  background: rgba(255, 179, 0, 0.16) !important;
+  color: #b7791f !important;
+  font-weight: 600;
+}
+
+.spec-subtitle {
+  background: rgba(46, 158, 85, 0.12) !important;
+  color: #2e9e55 !important;
+}
+
+.spec-codec,
+.spec-source,
+.spec-plain {
+  background: rgba(var(--v-theme-on-surface), 0.06) !important;
+  color: rgba(var(--v-theme-on-surface), 0.72) !important;
+}
+
+.spec-more {
+  border: 1px dashed rgba(var(--v-theme-on-surface), 0.22);
+  border-radius: 5px;
+  color: rgba(var(--v-theme-on-surface), 0.56);
+  font-size: 11px;
+  line-height: 17px;
+  padding-inline: 6px;
+}
+
+.card-meta {
+  border-block-start: 1px dashed rgba(var(--v-theme-on-surface), 0.12);
+  color: rgba(var(--v-theme-on-surface), 0.56);
+  font-size: 11.5px;
+  gap: 8px;
+  padding-block-start: 8px;
+}
+
+.site {
+  color: rgba(var(--v-theme-on-surface), 0.72);
+  font-weight: 500;
+  max-inline-size: 4.5rem;
+}
+
+.seed {
+  color: #2e9e55;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.peer {
+  color: rgba(var(--v-theme-on-surface), 0.56);
+  white-space: nowrap;
+}
+
+.size {
+  color: rgba(var(--v-theme-on-surface), 0.88);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.time {
+  white-space: nowrap;
+}
+
+.detail-btn {
+  block-size: 18px;
+  inline-size: 18px;
+  opacity: 0.45;
+}
+
+.torrent-card:hover .detail-btn {
+  opacity: 1;
+}
+
+.more-sources-btn {
+  font-size: 11px !important;
+  letter-spacing: 0;
+}
+
 .bg-success {
-  background-color: #4caf50;
+  background-color: #2e9e55;
 }
 
 .bg-orange {
-  background-color: #ff5722;
+  background-color: #ea8a00;
 }
 
 .bg-purple {
   background-color: #9c27b0;
 }
 
-.chip-season {
-  background-color: #3f51b5;
-  color: white;
+:global(.v-theme--dark) .spec-resolution {
+  color: #e8b04a !important;
 }
 
-.chip-web-source {
-  background-color: #8000ff;
-  color: white;
-}
-
-.chip-edition {
-  background-color: #f44336;
-  color: white;
-}
-
-.chip-resolution {
-  background-color: #7b1fa2;
-  color: white;
-}
-
-.chip-codec {
-  background-color: #ff9800;
-  color: white;
-}
-
-.chip-team {
-  background-color: #00897b;
-  color: white;
-}
-
-.chip-label {
-  background-color: #5c6bc0;
-  color: white;
-}
-
-.chip-hr {
-  background-color: #212121;
-  color: white;
-}
-
-.chip-expire {
-  background-color: #7e57c2;
-  color: white;
-}
-
-.chip-free {
-  background-color: #4caf50;
-  color: white;
-}
-
-.chip-discount {
-  background-color: #ff5722;
-  color: white;
-}
-
-.chip-bonus {
-  background-color: #9c27b0;
-  color: white;
+:global(.v-theme--dark) .spec-subtitle {
+  color: #63c987 !important;
 }
 </style>

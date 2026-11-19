@@ -5,6 +5,8 @@ import { useBackground } from '@/composables/useBackground'
 import { useAvailableHeight } from '@/composables/useAvailableHeight'
 import { useDisplay } from 'vuetify'
 
+type LogCategory = 'download' | 'message' | 'scrape' | 'transfer' | 'other'
+
 type LogEntry = {
   id: number
   raw: string
@@ -14,11 +16,13 @@ type LogEntry = {
   timestampMs: number | null
   secondKey: string
   secondDisplay: string
-  timeDisplay: string
   displayLevel: string
   source: string
   message: string
   structured: boolean
+  isRestartMark: boolean
+  category: LogCategory
+  isKeyEvent: boolean
 }
 
 type LogGroup = {
@@ -52,6 +56,11 @@ const DEFAULT_LEVELS = ['DEBUG', 'INFO', 'WARNING', 'ERROR']
 const HIDDEN_LEVELS = ['TRACE', 'CRITICAL']
 const MAX_LOG_LINES = 600
 const FLUSH_DELAY = 80
+// 首屏合并窗口：初始历史日志由 SSE 逐行推送，短窗口合并后一次性渲染，
+// 避免分批插入导致内容整体替换（用户感知为"跳帧"）
+const INITIAL_FLUSH_DELAY = 80
+// 首屏日志静默多久后视为稳定并一次性呈现（尽量短，保证打开即见）
+const INITIAL_SETTLE_DELAY = 40
 const GROUP_GAP_MS = 100
 const SCROLL_BOTTOM_THRESHOLD = 32
 const ANSI_PATTERN = /\u001B\[[0-9;]*m/g
@@ -60,6 +69,8 @@ const TIMESTAMP_PATTERN = /\d{4}-\d{2}-\d{2}(?:[ T]\d{2}:\d{2}(?::\d{2})?(?:,\d{
 const parsedLogs = ref<LogEntry[]>([])
 const logViewportRef = ref<HTMLElement | null>(null)
 const isMounted = ref(false)
+// 首次滚动到底完成前隐藏日志内容，避免打开时"先顶部后底部"的闪动
+const initialScrollReady = ref(false)
 const followTail = ref(true)
 const isStreamPaused = ref(false)
 const searchQuery = ref<string | null>('')
@@ -68,6 +79,10 @@ const pendingLogCount = ref(0)
 
 let timeoutId: number | null = null
 let mountTimerId: number | null = null
+// 首屏日志静默结算定时器（合并多批初始日志后统一渲染）
+let initialSettleTimerId: number | null = null
+// 首屏就绪兜底定时器（日志持续不断时强制显示）
+let initialReadyFallbackTimerId: number | null = null
 let logSequence = 0
 const buffer: string[] = []
 
@@ -82,9 +97,55 @@ const logColorMap: Record<string, string> = {
   CRITICAL: 'error',
 }
 
+type LogCategoryMeta = {
+  key: LogCategory
+  icon: string
+  labelKey: string
+}
+
+/** 日志业务类别：按日志行里的模块名 + 消息关键词识别。 */
+const LOG_CATEGORIES: LogCategoryMeta[] = [
+  { key: 'download', icon: 'mdi-download', labelKey: 'logging.categoryDownload' },
+  { key: 'message', icon: 'mdi-send', labelKey: 'logging.categoryMessage' },
+  { key: 'scrape', icon: 'mdi-image-multiple', labelKey: 'logging.categoryScrape' },
+  { key: 'transfer', icon: 'mdi-folder-move', labelKey: 'logging.categoryTransfer' },
+  { key: 'other', icon: '', labelKey: 'logging.categoryOther' },
+]
+const ALL_LOG_CATEGORIES: LogCategory[] = LOG_CATEGORIES.map(category => category.key)
+const CATEGORY_ICON_MAP: Record<LogCategory, string> = {
+  download: 'mdi-download',
+  message: 'mdi-send',
+  scrape: 'mdi-image-multiple',
+  transfer: 'mdi-folder-move',
+  other: '',
+}
+const CATEGORY_COLOR_MAP: Record<'light' | 'dark', Record<LogCategory, string>> = {
+  light: {
+    download: '#2563eb',
+    message: '#7c3aed',
+    scrape: '#0d9488',
+    transfer: '#c2680a',
+    other: '#6b7280',
+  },
+  dark: {
+    download: '#60a5fa',
+    message: '#c084fc',
+    scrape: '#2dd4bf',
+    transfer: '#fbbf24',
+    other: '#9ca3af',
+  },
+}
+// 刮削类消息关键词（media.py 同时承担识别与刮削，需要二次区分）
+const SCRAPE_MESSAGE_PATTERN = /刮削|海报|NFO|图片|poster|fanart|backdrop|logo|thumb|artwork/i
+// 关键事件：这些行加粗展示，便于在精简后的日志里定位结果
+const KEY_EVENT_PATTERN = /成功|完成|已入库|发送消息|添加下载/
+
+const selectedCategories = ref<LogCategory[]>([...ALL_LOG_CATEGORIES])
+
 const isDarkTheme = computed(() => theme.global.current.value.dark)
 const isTransparentTheme = computed(() => theme.name.value === 'transparent')
 const normalizedSearchQuery = computed(() => (searchQuery.value ?? '').trim().toLowerCase())
+const isCategoryFiltered = computed(() => selectedCategories.value.length < ALL_LOG_CATEGORIES.length)
 const { availableHeight } = useAvailableHeight(96, 320)
 
 const loggingViewStyle = computed(() => (display.mdAndUp.value ? { blockSize: `${availableHeight.value}px` } : {}))
@@ -191,15 +252,6 @@ function getSecondDisplay(secondKey: string) {
   return secondKey ? secondKey.replaceAll('-', '/') : ''
 }
 
-/** 提取日志时间戳中的时分秒部分。 */
-function getTimeDisplay(timestamp: string) {
-  if (!timestamp) {
-    return ''
-  }
-
-  return timestamp.split(' ').at(-1) ?? timestamp
-}
-
 /** 从结构化日志正文中提取消息内容。 */
 function extractMessage(text: string) {
   return (
@@ -210,12 +262,132 @@ function extractMessage(text: string) {
   )
 }
 
+/** 根据日志模块名与消息内容识别业务类别。 */
+function detectLogCategory(source: string, message: string): LogCategory {
+  const normalizedSource = (source || '').toLowerCase()
+  const text = message || ''
+
+  if (normalizedSource === 'download.py' || normalizedSource === 'downloader.py') {
+    return 'download'
+  }
+  if (normalizedSource === 'message.py') {
+    return 'message'
+  }
+  if (
+    normalizedSource === 'transfer.py' ||
+    normalizedSource === 'transhandler.py' ||
+    normalizedSource.startsWith('filemanager')
+  ) {
+    return 'transfer'
+  }
+  if (normalizedSource === 'media.py' && SCRAPE_MESSAGE_PATTERN.test(text)) {
+    return 'scrape'
+  }
+  // 插件（如媒体库刮削）自身输出的刮削日志
+  if (/刮削/.test(text) && /scrap|media|plugin/i.test(normalizedSource)) {
+    return 'scrape'
+  }
+
+  return 'other'
+}
+
+/** 判断是否为需要加粗展示的关键事件。 */
+function isKeyEvent(category: LogCategory, message: string) {
+  return category !== 'other' && KEY_EVENT_PATTERN.test(message || '')
+}
+
+/** 获取类别图标。 */
+function categoryIcon(category: LogCategory) {
+  return CATEGORY_ICON_MAP[category]
+}
+
+/** 获取类别显示名称。 */
+function categoryLabel(category: LogCategory) {
+  const meta = LOG_CATEGORIES.find(item => item.key === category)
+  return meta ? t(meta.labelKey) : ''
+}
+
+/** 获取当前主题下的类别颜色。 */
+function categoryColor(category: LogCategory) {
+  return CATEGORY_COLOR_MAP[isDarkTheme.value ? 'dark' : 'light'][category]
+}
+
+/** 行首类别色轨颜色：异常级别优先用红/黄，普通行按类别着色。 */
+function lineRailColor(item: LogEntry) {
+  if (item.level === 'DEBUG' || item.level === 'TRACE') {
+    return 'transparent'
+  }
+  if (item.level === 'ERROR' || item.level === 'CRITICAL') {
+    return 'rgba(var(--v-theme-error), 0.7)'
+  }
+  if (item.level === 'WARNING') {
+    return 'rgba(var(--v-theme-warning), 0.65)'
+  }
+  if (item.category === 'other') {
+    return 'transparent'
+  }
+  return categoryColor(item.category)
+}
+
+/** DEBUG 明细不显示类别标记，保持日志安静。 */
+function showsCategoryMarker(item: LogEntry) {
+  return item.category !== 'other' && item.level !== 'DEBUG' && item.level !== 'TRACE'
+}
+
+/** 切换类别筛选。 */
+function toggleCategory(category: LogCategory) {
+  const selected = selectedCategories.value
+  selectedCategories.value = selected.includes(category)
+    ? selected.filter(item => item !== category)
+    : [...selected, category]
+}
+
+/** 判断类别是否在筛选中。 */
+function isCategorySelected(category: LogCategory) {
+  return selectedCategories.value.includes(category)
+}
+
+/** 重置类别筛选。 */
+function resetCategories() {
+  selectedCategories.value = [...ALL_LOG_CATEGORIES]
+}
+
+/** 重启分隔线标记：后端启动时写入的原始分隔行（含全角横线与"系统启动"字样）。 */
+const RESTART_MARK_PATTERN = /═{4,}.*系统启动.*═{4,}/
+
+/** 判断原始日志行是否为重启分隔线。 */
+function isRestartMarkLine(raw: string) {
+  return RESTART_MARK_PATTERN.test(raw)
+}
+
+/** 创建重启分隔线展示条目。 */
+function createRestartMarkEntry(raw: string): LogEntry {
+  return {
+    id: ++logSequence,
+    raw,
+    level: '',
+    appName: '',
+    timestamp: '',
+    timestampMs: null,
+    secondKey: '',
+    secondDisplay: '',
+    displayLevel: 'RESTART:',
+    source: '',
+    message: raw.replace(/═{4,}/g, '').trim(),
+    structured: false,
+    isRestartMark: true,
+    category: 'other',
+    isKeyEvent: false,
+  }
+}
+
 /** 根据原始日志和解析结果创建展示条目。 */
 function createLogEntry(raw: string, parsed?: ParsedLog | null): LogEntry {
   const level = parsed?.level ?? ''
   const appName = parsed?.appName ?? ''
   const timestamp = parsed?.timestamp ?? extractTimestamp(raw)
   const secondKey = getSecondKey(timestamp)
+  const category = detectLogCategory(parsed?.source ?? '', parsed?.message ?? raw)
 
   return {
     id: ++logSequence,
@@ -226,11 +398,13 @@ function createLogEntry(raw: string, parsed?: ParsedLog | null): LogEntry {
     timestampMs: getTimestampMs(timestamp),
     secondKey,
     secondDisplay: getSecondDisplay(secondKey),
-    timeDisplay: getTimeDisplay(timestamp),
     displayLevel: `${level || 'LOG'}:`,
     source: parsed?.source ?? '',
     message: parsed?.message ?? raw,
     structured: parsed?.structured ?? false,
+    isRestartMark: false,
+    category,
+    isKeyEvent: isKeyEvent(category, parsed?.message ?? raw),
   }
 }
 
@@ -249,7 +423,7 @@ function parsePythonStyleLog(raw: string): ParsedLog | null {
 
   const body = remainder.trim()
   const bodyMatch = body.match(
-    /^(?:\[([^\]]+)\]\s+)?(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(?:,\d{3})?)\s+([^\s]+)\s+-\s+(.*)$/,
+    /^(?:\[([^\]]+)\]\s+)?(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(?:,\d{3})?)\s+(?:-\s+)?([^\s]+)\s+-\s+(.*)$/,
   )
 
   return {
@@ -273,7 +447,7 @@ function parseBracketStyleLog(raw: string): ParsedLog | null {
   const level = normalizeLevel(rawLevel)
   const body = remainder.trim()
   const bodyMatch = body.match(
-    /^(?:\[([^\]]+)\]\s+)?(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(?:,\d{3})?)\s+([^\s]+)\s+-\s+(.*)$/,
+    /^(?:\[([^\]]+)\]\s+)?(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(?:,\d{3})?)\s+(?:-\s+)?([^\s]+)\s+-\s+(.*)$/,
   )
 
   return {
@@ -300,7 +474,7 @@ function parseTimestampFirstLog(raw: string): ParsedLog | null {
   }
 
   const body = remainder.trim()
-  const bodyMatch = body.match(/^(?:\[([^\]]+)\]\s+)?([^\s]+)\s+-\s+(.*)$/)
+  const bodyMatch = body.match(/^(?:-\s+)?(?:\[([^\]]+)\]\s+)?([^\s]+)\s+-\s+(.*)$/)
 
   return {
     level,
@@ -343,6 +517,9 @@ function parseInlineLevelLog(raw: string): ParsedLog | null {
 /** 将单行原始日志解析为展示条目。 */
 function parseLogLine(log: string): LogEntry {
   const raw = stripAnsi(log).replace(/\r/g, '').trimEnd()
+  if (isRestartMarkLine(raw)) {
+    return createRestartMarkEntry(raw)
+  }
   const parsed =
     parsePythonStyleLog(raw) ?? parseBracketStyleLog(raw) ?? parseTimestampFirstLog(raw) ?? parseInlineLevelLog(raw)
 
@@ -351,8 +528,17 @@ function parseLogLine(log: string): LogEntry {
 
 /** 判断日志条目是否符合当前级别和关键字筛选。 */
 function matchesLogFilter(item: LogEntry) {
+  // 重启分隔线始终显示，作为重启前后的视觉分界
+  if (item.isRestartMark) {
+    return true
+  }
+
   const matchesLevel = selectedLevel.value === 'ALL' || item.level === selectedLevel.value
   if (!matchesLevel) {
+    return false
+  }
+
+  if (!selectedCategories.value.includes(item.category)) {
     return false
   }
 
@@ -441,6 +627,14 @@ function flushBuffer() {
 
   parsedLogs.value = [...parsedLogs.value, ...incomingLogs].slice(-MAX_LOG_LINES)
 
+  // 首屏阶段：后端把历史日志合并为单条 SSE 消息，首批即包含完整历史，
+  // 收到后立即结算显示（不等静默），让日志打开即可见
+  if (!initialScrollReady.value) {
+    followTail.value = true
+    scheduleInitialSettle(0)
+    return
+  }
+
   followTail.value = shouldFollow
 
   if (shouldFollow) {
@@ -457,9 +651,11 @@ function scheduleFlush() {
     return
   }
 
+  // 首屏阶段使用更长合并窗口，让 SSE 逐行推送的历史日志尽量一次性渲染
+  const delay = initialScrollReady.value ? FLUSH_DELAY : INITIAL_FLUSH_DELAY
   timeoutId = window.setTimeout(() => {
     flushBuffer()
-  }, FLUSH_DELAY)
+  }, delay)
 }
 
 /** 接收并缓存 SSE 日志消息。 */
@@ -474,14 +670,15 @@ function handleSSEMessage(event: MessageEvent) {
 }
 
 const { manager, isConnected } = useSSE(
-  `${import.meta.env.VITE_API_BASE_URL}system/logging?logfile=${encodeURIComponent(props.logfile ?? 'moviepilot.log')}`,
+  `${import.meta.env.VITE_API_BASE_URL}system/logging?logfile=${encodeURIComponent(props.logfile ?? 'moviepilot.log')}&length=1000`,
   handleSSEMessage,
   listenerId,
   {
     backgroundCloseDelay: 5000,
     reconnectDelay: 3000,
     maxReconnectAttempts: 3,
-    connectDelay: 300,
+    // 立即建连：日志弹窗强调"打开即见"，不再等 300ms 延迟
+    connectDelay: 0,
   },
 )
 
@@ -520,6 +717,11 @@ function toggleStreamState() {
 
 /** 根据滚动位置更新日志末尾跟随状态。 */
 function handleScroll() {
+  // 首屏结算期间由 scheduleInitialSettle 统一控制滚动与跟随状态
+  if (!initialScrollReady.value) {
+    return
+  }
+
   if (isNearBottom()) {
     followTail.value = true
     pendingLogCount.value = 0
@@ -527,6 +729,50 @@ function handleScroll() {
   }
 
   followTail.value = false
+}
+
+/**
+ * 日志视口键盘滚动：PageUp/PageDown 翻页，Home/End 到顶/到底，空格翻页。
+ * 容器本身不接收键盘事件，需配合 tabindex="0" 聚焦后生效（与站点日志页面行为一致）。
+ */
+function handleViewportKeydown(event: KeyboardEvent) {
+  const viewport = logViewportRef.value
+  if (!viewport) return
+
+  const pageStep = Math.max(viewport.clientHeight - 48, 120)
+  let nextTop: number | null = null
+
+  switch (event.key) {
+    case 'PageUp':
+      nextTop = viewport.scrollTop - pageStep
+      break
+    case 'PageDown':
+      nextTop = viewport.scrollTop + pageStep
+      break
+    case ' ':
+      // Shift+空格向上翻页，与浏览器默认行为一致
+      nextTop = viewport.scrollTop + (event.shiftKey ? -pageStep : pageStep)
+      break
+    case 'Home':
+      nextTop = 0
+      break
+    case 'End':
+      nextTop = viewport.scrollHeight
+      break
+    default:
+      return
+  }
+
+  // 阻止页面整体滚动，滚动范围收敛在日志视口内
+  event.preventDefault()
+  viewport.scrollTo({ top: nextTop, behavior: 'auto' })
+  // 手动翻页即退出末尾跟随；滚回底部时 handleScroll 会自动恢复
+  if (nextTop >= viewport.scrollHeight - viewport.clientHeight - SCROLL_BOTTOM_THRESHOLD) {
+    followTail.value = true
+    pendingLogCount.value = 0
+  } else {
+    followTail.value = false
+  }
 }
 
 watch(lastVisibleLogId, (currentId, previousId) => {
@@ -539,15 +785,70 @@ watch(lastVisibleLogId, (currentId, previousId) => {
   })
 })
 
+/**
+ * 首屏日志稳定后一次性滚到底并显示。
+ *
+ * 初始历史日志会分多批（SSE 分包 + 缓冲刷新）到达，若每批都渲染并滚动，
+ * 内容高度会连续变化，视觉上就是"跳一下"。这里在就绪前保持日志区不可见，
+ * 等新日志静默一小段时间后，统一滚到底部再显示。
+ */
+function scheduleInitialSettle(delay = INITIAL_SETTLE_DELAY) {
+  if (initialScrollReady.value) {
+    return
+  }
+  if (initialSettleTimerId) {
+    window.clearTimeout(initialSettleTimerId)
+  }
+  initialSettleTimerId = window.setTimeout(() => {
+    // 还没有任何日志时保持隐藏，等首批数据到达后由 flushBuffer 重新调度，
+    // 避免先显示空态、再追加内容造成跳变
+    if (parsedLogs.value.length === 0) {
+      return
+    }
+    nextTick(() => {
+      scrollToBottom()
+      // 再等一帧，确保滚动位置已提交到渲染层
+      window.requestAnimationFrame(() => {
+        initialScrollReady.value = true
+        followTail.value = true
+        pendingLogCount.value = 0
+      })
+    })
+  }, delay)
+}
+
 onMounted(() => {
-  mountTimerId = window.setTimeout(() => {
-    isMounted.value = true
-  }, 200)
+  // 立即进入挂载态：SSE 历史日志一到就有内容，避免额外的等待感
+  isMounted.value = true
+  nextTick(() => {
+    scrollToBottom()
+    scheduleInitialSettle()
+  })
+  // 兜底：即使日志持续不断（迟迟等不到静默），也强制显示，避免长时间空白
+  initialReadyFallbackTimerId = window.setTimeout(() => {
+    if (initialScrollReady.value) {
+      return
+    }
+    nextTick(() => {
+      scrollToBottom()
+      window.requestAnimationFrame(() => {
+        initialScrollReady.value = true
+        followTail.value = true
+        pendingLogCount.value = 0
+      })
+    })
+  }, 800)
 })
 
 onUnmounted(() => {
   if (mountTimerId) {
     clearTimeout(mountTimerId)
+  }
+  if (initialSettleTimerId) {
+    clearTimeout(initialSettleTimerId)
+  }
+  if (initialReadyFallbackTimerId) {
+    clearTimeout(initialReadyFallbackTimerId)
   }
 
   flushBuffer()
@@ -615,6 +916,44 @@ onUnmounted(() => {
         </template>
       </VSelect>
 
+      <VMenu location="bottom end" :close-on-content-click="false">
+        <template #activator="{ props: menuProps }">
+          <VBtn
+            v-bind="menuProps"
+            variant="text"
+            icon
+            class="logging-stream-action logging-category-action"
+            :class="{ 'is-filtered': isCategoryFiltered }"
+            :title="t('logging.categories')"
+          >
+            <VIcon icon="mdi-tag-multiple-outline" />
+          </VBtn>
+        </template>
+        <VList density="compact" class="logging-category-menu">
+          <VListItem
+            v-for="category in LOG_CATEGORIES"
+            :key="category.key"
+            @click="toggleCategory(category.key)"
+          >
+            <template #prepend>
+              <span class="logging-category-swatch" :style="{ backgroundColor: categoryColor(category.key) }" />
+            </template>
+            <template #title>
+              {{ categoryLabel(category.key) }}
+            </template>
+            <template #append>
+              <VIcon v-if="isCategorySelected(category.key)" icon="mdi-check" size="16" />
+            </template>
+          </VListItem>
+          <VListItem v-if="isCategoryFiltered" @click="resetCategories">
+            <template #prepend>
+              <VIcon icon="mdi-filter-remove-outline" size="16" />
+            </template>
+            <template #title>{{ t('logging.allCategories') }}</template>
+          </VListItem>
+        </VList>
+      </VMenu>
+
       <VTextField
         v-model="searchQuery"
         class="logging-search"
@@ -639,7 +978,14 @@ onUnmounted(() => {
       </VBtn>
     </div>
 
-    <div ref="logViewportRef" class="logging-shell is-wrap" @scroll.passive="handleScroll">
+    <div
+      ref="logViewportRef"
+      class="logging-shell is-wrap"
+      :class="{ 'is-initializing': !initialScrollReady }"
+      tabindex="0"
+      @scroll.passive="handleScroll"
+      @keydown="handleViewportKeydown"
+    >
       <div v-if="!isMounted" class="logging-loading-overlay">
         <LoadingBanner :text="t('logging.initializing') + ' ...'" />
       </div>
@@ -653,29 +999,64 @@ onUnmounted(() => {
 
       <div v-else class="logging-list">
         <div v-for="(group, index) in filteredGroups" :key="group.id" class="logging-record">
-          <div class="logging-record-time">{{ group.secondDisplay || '...' }}</div>
+          <!-- 重启分隔横幅：标识本次启动之后的日志 -->
+          <div v-if="group.items.length === 1 && group.items[0].isRestartMark" class="logging-restart-divider">
+            <span class="logging-restart-divider__rule" />
+            <VIcon icon="mdi-restart" size="14" />
+            <span class="logging-restart-divider__text">{{ group.items[0].message }}</span>
+            <span class="logging-restart-divider__rule" />
+          </div>
 
-          <div class="logging-record-panel" :class="index % 2 === 0 ? 'is-even' : 'is-odd'">
+          <template v-else>
+            <div class="logging-record-time">{{ group.secondDisplay || '...' }}</div>
+
             <div
-              class="logging-record-accent"
-              :class="[`level-${(group.level || 'plain').toLowerCase()}`, { 'is-burst': group.items.length > 1 }]"
-            />
+              class="logging-record-panel"
+              :class="[
+                index % 2 === 0 ? 'is-even' : 'is-odd',
+                `is-level-${(group.level || 'plain').toLowerCase()}`,
+              ]"
+            >
+              <div
+                class="logging-record-accent"
+                :class="[`level-${(group.level || 'plain').toLowerCase()}`, { 'is-burst': group.items.length > 1 }]"
+              />
 
-            <div class="logging-record-lines">
-              <div v-for="item in group.items" :key="item.id" class="logging-record-line">
-                <div class="logging-record-level" :class="`level-${(item.level || 'plain').toLowerCase()}`">
-                  {{ item.displayLevel }}
-                </div>
+              <div class="logging-record-lines">
+                <div
+                  v-for="item in group.items"
+                  :key="item.id"
+                  class="logging-record-line"
+                  :class="[
+                    `level-${(item.level || 'plain').toLowerCase()}`,
+                    { 'is-key-event': item.isKeyEvent },
+                  ]"
+                  :data-category="item.category"
+                >
+                  <span class="logging-record-rail" :style="{ backgroundColor: lineRailColor(item) }" aria-hidden="true" />
 
-                <div v-if="item.appName" class="logging-record-app">[{{ item.appName }}]</div>
+                  <div class="logging-record-level" :class="`level-${(item.level || 'plain').toLowerCase()}`">
+                    {{ item.displayLevel }}
+                  </div>
 
-                <div class="logging-record-body">
-                  <span v-if="item.timeDisplay" class="logging-record-inline-time">{{ item.timeDisplay }}</span>
-                  {{ item.message }}
+                  <div v-if="item.appName" class="logging-record-app">[{{ item.appName }}]</div>
+
+                  <span class="logging-record-category" :title="categoryLabel(item.category)">
+                    <VIcon
+                      v-if="showsCategoryMarker(item)"
+                      :icon="categoryIcon(item.category)"
+                      :style="{ color: categoryColor(item.category) }"
+                      size="14"
+                    />
+                  </span>
+
+                  <div class="logging-record-body">
+                    {{ item.message }}
+                  </div>
                 </div>
               </div>
             </div>
-          </div>
+          </template>
         </div>
       </div>
 
@@ -746,6 +1127,25 @@ onUnmounted(() => {
 
 .logging-stream-action.is-live {
   color: rgb(var(--v-theme-success));
+}
+
+/* 类别筛选按钮：筛选生效时高亮，避免用户忘记自己只看了一部分日志 */
+.logging-category-action.is-filtered {
+  color: rgb(var(--v-theme-primary));
+}
+
+.logging-category-menu {
+  min-inline-size: 9rem;
+  background-color: rgb(var(--v-theme-surface)) !important;
+}
+
+.logging-category-swatch {
+  display: inline-block;
+  flex: 0 0 auto;
+  border-radius: 999px;
+  block-size: 0.625rem;
+  inline-size: 0.625rem;
+  margin-inline-end: 0.75rem;
 }
 
 .logging-search :deep(.v-field) {
@@ -879,6 +1279,22 @@ onUnmounted(() => {
   box-shadow: var(--logging-shadow);
 }
 
+/* 键盘翻页（PageUp/PageDown/Home/End）需要在视口聚焦时生效，聚焦态给出正向反馈 */
+.logging-shell:focus {
+  outline: none;
+  border-color: rgba(var(--v-theme-primary), 0.55);
+}
+
+.logging-shell:focus-visible {
+  outline: 2px solid rgba(var(--v-theme-primary), 0.45);
+  outline-offset: -2px;
+}
+
+/* 首屏滚动到底完成前隐藏内容，避免打开日志时的闪动 */
+.logging-shell.is-initializing {
+  visibility: hidden;
+}
+
 .logging-view.is-transparent-theme .logging-shell {
   backdrop-filter: none;
   background: transparent;
@@ -939,6 +1355,33 @@ onUnmounted(() => {
   grid-template-columns: 11rem minmax(0, 1fr);
 }
 
+/* 重启分隔横幅：跨全宽展示，醒目区分本次启动前后的日志 */
+.logging-restart-divider {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  grid-column: 1 / -1;
+  margin-block: 0.375rem;
+  padding-block: 0.375rem;
+  color: rgb(var(--v-theme-primary));
+}
+
+.logging-restart-divider__rule {
+  flex: 1 1 auto;
+  block-size: 1px;
+  background: currentColor;
+  opacity: 0.45;
+}
+
+.logging-restart-divider__text {
+  font-family: 'JetBrains Mono', 'Fira Code', Consolas, monospace;
+  font-size: 0.8125rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  opacity: 0.95;
+  white-space: nowrap;
+}
+
 .logging-record-time {
   color: rgb(var(--v-theme-primary));
   font-family: 'JetBrains Mono', 'Fira Code', Consolas, monospace;
@@ -966,6 +1409,15 @@ onUnmounted(() => {
 
 .logging-record-panel.is-odd {
   background: var(--logging-record-bg-odd);
+}
+
+/* 异常级别整行淡色底：比只给级别字样上色更容易扫到 */
+.logging-record-panel.is-level-error {
+  background: rgba(var(--v-theme-error), 0.055);
+}
+
+.logging-record-panel.is-level-warning {
+  background: rgba(var(--v-theme-warning), 0.05);
 }
 
 .logging-view.is-dark-theme .logging-record-panel {
@@ -1013,6 +1465,35 @@ onUnmounted(() => {
   min-inline-size: 0;
 }
 
+/* 行首类别色轨：其他类别透明，保证所有行左侧对齐 */
+.logging-record-rail {
+  flex: 0 0 3px;
+  align-self: stretch;
+  border-radius: 999px;
+  block-size: auto;
+  inline-size: 3px;
+  margin-block: 0.28em;
+  margin-inline-end: -0.5rem;
+  opacity: 0.75;
+}
+
+/* 类别图标占位：其他类别不显示图标但保留宽度，消息正文保持对齐 */
+.logging-record-category {
+  display: inline-flex;
+  flex: 0 0 14px;
+  align-items: center;
+  justify-content: center;
+  align-self: flex-start;
+  block-size: 1.2em;
+  inline-size: 14px;
+  margin-block-start: 0.12em;
+}
+
+/* 关键事件加粗，便于在精简日志里快速定位结果 */
+.logging-record-line.is-key-event .logging-record-body {
+  font-weight: 600;
+}
+
 .logging-record-level {
   flex: 0 0 4rem;
   font-weight: 700;
@@ -1025,8 +1506,7 @@ onUnmounted(() => {
   white-space: pre;
 }
 
-.logging-record-app,
-.logging-record-inline-time {
+.logging-record-app {
   flex: 0 0 auto;
   color: var(--logging-muted);
 }

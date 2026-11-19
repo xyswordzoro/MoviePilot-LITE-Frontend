@@ -14,6 +14,7 @@ import { openSharedDialog } from '@/composables/useSharedDialog'
 import { useDisplay } from 'vuetify'
 
 const SubscribeHistoryDialog = defineAsyncComponent(() => import('@/components/dialog/SubscribeHistoryDialog.vue'))
+const SubscribeEditDialog = defineAsyncComponent(() => import('@/components/dialog/SubscribeEditDialog.vue'))
 
 // 国际化
 const { t } = useI18n()
@@ -262,24 +263,56 @@ watch(
   { immediate: true },
 )
 
-// 按分类（动漫/电视剧）分组渲染，仅电视剧页签且存在多种分类时生效
-const groupedDisplayList = computed(() => {
-  if (props.type !== '电视剧' || canDragSort.value || isBatchMode.value) return null
-  const anime: Subscribe[] = []
-  const tv: Subscribe[] = []
-  for (const item of displayList.value) {
-    if (item.media_category === '动漫') {
-      anime.push(item)
-    } else {
-      tv.push(item)
-    }
+type SubscribeGroupKey = 'movie' | 'anime' | 'tv'
+type SubscribeGroup = {
+  key: SubscribeGroupKey
+  name: string
+  items: Subscribe[]
+}
+
+// 电影/电视剧统一使用同一套卡片；电视剧多分类时按动漫/电视剧分组。
+const groupedDisplayList = computed<SubscribeGroup[] | null>(() => {
+  if (canDragSort.value || isBatchMode.value) return null
+
+  const items = displayList.value
+  if (!items.length) return []
+
+  if (props.type === '电影') {
+    return [{ key: 'movie', name: t('mediaType.movie'), items }]
   }
-  if (!anime.length || !tv.length) return null
-  return [
-    { name: '动漫', items: anime },
-    { name: '电视剧', items: tv },
-  ]
+
+  if (props.type !== '电视剧') return null
+
+  const anime = items.filter(item => item.media_category === '动漫')
+  const tv = items.filter(item => item.media_category !== '动漫')
+  const groups: SubscribeGroup[] = []
+  if (anime.length) {
+    groups.push({ key: 'anime', name: t('mediaType.anime'), items: anime })
+  }
+  if (tv.length) {
+    groups.push({ key: 'tv', name: t('mediaType.tv'), items: tv })
+  }
+  return groups
 })
+
+// 判断订阅是否为电影（电影没有季集与进度）
+function isMovieItem(item: Subscribe) {
+  return item.type === '电影' || (!item.season && !item.total_episode)
+}
+
+// 电影订阅的状态文案
+function getSubStateLabel(item: Subscribe) {
+  if (item.best_version) return t('subscribe.bestVersion')
+  if (item.state === 'S') return t('subscribe.cardStatePaused')
+  if (item.state === 'P') return t('subscribe.cardStatePending')
+  return t('subscribe.subscribing')
+}
+
+// 分组标题右侧的数量文案
+function getGroupCountLabel(group: SubscribeGroup) {
+  const key = group.key === 'movie' ? 'subscribe.groupCountMovie' : 'subscribe.groupCountTv'
+  return t(key, { count: group.items.length })
+}
 
 function getSubProgress(item: Subscribe) {
   const total = item.total_episode || 0
@@ -406,6 +439,19 @@ function openHistoryDialog() {
       save: historyDone,
     },
     { closeOn: ['close', 'save'] },
+  )
+}
+
+// 点击订阅卡片打开编辑弹窗；保存或取消订阅后刷新列表。
+function editSubscribe(item: Subscribe) {
+  openSharedDialog(
+    SubscribeEditDialog,
+    { subid: item.id },
+    {
+      save: historyDone,
+      remove: historyDone,
+    },
+    { closeOn: ['close', 'save', 'remove'] },
   )
 }
 
@@ -604,11 +650,10 @@ onMounted(async () => {
   await loadSubscribeOrderConfig()
   await fetchData()
   if (props.subid) {
-    // 找到这个订阅
+    // 找到这个订阅并打开编辑弹窗
     const sub = dataList.value.find(sub => sub.id.toString() == props.subid?.toString())
     if (sub) {
-      // 打开编辑弹窗
-      sub.page_open = true
+      editSubscribe(sub)
     }
   }
 
@@ -650,27 +695,38 @@ defineExpose({
     <div v-for="group in groupedDisplayList" :key="group.name" class="px-2">
       <div class="sub-group-header d-flex align-baseline gap-2 pb-2 mb-3">
         <span class="sub-group-name">{{ group.name }}</span>
-        <span class="sub-group-count text-medium-emphasis">{{ group.items.length }} 部在追</span>
+        <span class="sub-group-count text-medium-emphasis">{{ getGroupCountLabel(group) }}</span>
       </div>
       <div class="sub-card-grid mb-6">
         <div
           v-for="item in group.items"
           :key="item.id"
           class="sub-group-card"
-          :style="{ '--cat-color': group.name === '动漫' ? 'var(--v-theme-primary)' : 'rgb(96,165,250)' }"
-          @click="sub.page_open = true"
+          :style="{ '--cat-color': group.key === 'anime' ? 'var(--v-theme-primary)' : 'rgb(96,165,250)' }"
+          @click="editSubscribe(item)"
         >
           <div class="sub-card-backdrop" :style="{ backgroundImage: `url('${getSubBackdrop(item)}')` }"></div>
           <div class="sub-card-shade"></div>
           <span class="sub-card-year-badge">{{ item.year }}</span>
           <div class="sub-card-text">
-            <div class="sub-card-title">{{ item.name }} <span class="sub-card-season">{{ formatSeasonLabel(item.season) }}</span></div>
-            <div class="sub-card-ep">S{{ item.season }}:E{{ getSubProgress(item).done }}</div>
+            <div class="sub-card-title">
+              {{ item.name }}
+              <span v-if="!isMovieItem(item)" class="sub-card-season">{{ formatSeasonLabel(item.season) }}</span>
+            </div>
+            <div class="sub-card-ep">
+              {{ isMovieItem(item) ? getSubStateLabel(item) : `S${item.season}:E${getSubProgress(item).done}` }}
+            </div>
           </div>
           <div class="sub-card-bottom">
             <span class="sub-card-meta-item">
-              <VIcon icon="mdi-progress-clock" size="14" />
-              <span class="sub-card-progress-num">{{ getSubProgress(item).done }} / {{ getSubProgress(item).total }}</span>
+              <template v-if="isMovieItem(item)">
+                <VIcon icon="mdi-movie-outline" size="14" />
+                <span>{{ t('mediaType.movie') }}</span>
+              </template>
+              <template v-else>
+                <VIcon icon="mdi-progress-clock" size="14" />
+                <span class="sub-card-progress-num">{{ getSubProgress(item).done }} / {{ getSubProgress(item).total }}</span>
+              </template>
             </span>
             <span class="sub-card-meta-item">
               <VIcon icon="mdi-account" size="14" />
@@ -678,7 +734,9 @@ defineExpose({
             </span>
             <span class="sub-card-time-ago">{{ getTimeAgo(item.last_update) }}</span>
           </div>
-          <div class="sub-card-progress"><div class="sub-card-progress-fill" :style="{ width: getSubProgress(item).pct + '%' }"></div></div>
+          <div v-if="!isMovieItem(item)" class="sub-card-progress">
+            <div class="sub-card-progress-fill" :style="{ width: getSubProgress(item).pct + '%' }"></div>
+          </div>
         </div>
       </div>
     </div>
@@ -750,8 +808,8 @@ defineExpose({
 
 .sub-card-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(380px, 1fr));
-  gap: 16px;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  gap: 14px;
 }
 
 .sub-group-card {

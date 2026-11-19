@@ -352,7 +352,7 @@ onBeforeUnmount(() => {
                         <code class="truncate">{{ systemEnv.VERSION }}</code>
                         <a
                           v-if="latestRelease === systemEnv.VERSION"
-                          href="https://github.com/jxxghp/MoviePilot/releases"
+                          href="https://github.com/xyswordzoro/MoviePilot-LITE/releases"
                           target="_blank"
                           rel="noopener noreferrer"
                         >

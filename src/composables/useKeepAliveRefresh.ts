@@ -3,7 +3,7 @@ import { nextTick, onActivated, onMounted, toValue, watch, type MaybeRefOrGetter
 export interface KeepAliveRefreshContext {
   /** 重新进入页面时已有旧内容可用，刷新应尽量避免切换主 loading 或清空列表。 */
   silent?: boolean
-  source?: 'activated' | 'tab' | 'manual'
+  source?: 'activated' | 'tab' | 'manual' | 'initial'
 }
 
 type RefreshHandler = (context?: KeepAliveRefreshContext) => void | Promise<void>

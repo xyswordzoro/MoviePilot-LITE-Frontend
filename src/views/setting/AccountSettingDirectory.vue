@@ -35,6 +35,12 @@ const storages = ref<StorageConf[]>([])
 // 二级分类策略
 const mediaCategories = ref<{ [key: string]: any }>({})
 
+// 二级分类策略编辑（category.yaml）
+const savingCategory = ref(false)
+const loadingCategory = ref(false)
+const categoryContent = ref('')
+const categoryIsCustom = ref(false)
+
 // 提示框
 const $toast = useToast()
 
@@ -232,6 +238,42 @@ async function loadMediaCategories() {
   }
 }
 
+// 加载二级分类策略（category.yaml）
+async function loadCategoryConfig() {
+  loadingCategory.value = true
+  try {
+    const result: { [key: string]: any } = await api.get('system/category')
+    if (result.success && result.data) {
+      categoryContent.value = result.data.content ?? ''
+      categoryIsCustom.value = Boolean(result.data.is_custom)
+    }
+  } catch (error) {
+    console.log(error)
+  } finally {
+    loadingCategory.value = false
+  }
+}
+
+// 保存二级分类策略
+async function saveCategoryConfig() {
+  savingCategory.value = true
+  try {
+    const result: { [key: string]: any } = await api.put('system/category', {
+      content: categoryContent.value,
+    })
+    if (result.success) {
+      categoryIsCustom.value = true
+      $toast.success(t('setting.system.settingsSaveSuccess'))
+    } else {
+      $toast.error(t('setting.system.saveFailed', { message: result?.message }))
+    }
+  } catch (error) {
+    console.log(error)
+  } finally {
+    savingCategory.value = false
+  }
+}
+
 // 添加存储
 function addStorage(storageType = 'custom') {
   let name: string
@@ -295,6 +337,7 @@ async function loadPageData() {
     loadMediaCategories(),
     loadSystemSettings(),
     loadMountedLocalDiskDeleteEmptyDirs(),
+    loadCategoryConfig(),
   ])
 }
 
@@ -494,9 +537,73 @@ useSilentSettingRefresh(loadPageData, {
       </VCard>
     </VCol>
   </VRow>
+  <VRow>
+    <VCol cols="12">
+      <VCard>
+        <VCardItem>
+          <div class="d-flex align-center gap-2">
+            <VCardTitle>{{ t('setting.system.category') }}</VCardTitle>
+            <VChip size="x-small" :color="categoryIsCustom ? 'primary' : 'default'" variant="tonal">
+              {{ categoryIsCustom ? t('setting.system.categoryCustomized') : t('setting.system.categoryDefault') }}
+            </VChip>
+          </div>
+          <VCardSubtitle>{{ t('setting.system.categoryDesc') }}</VCardSubtitle>
+        </VCardItem>
+        <VCardText>
+          <VAceEditor
+            v-model:value="categoryContent"
+            lang="yaml"
+            :theme="editorTheme"
+            :options="renameEditorOptions"
+            :print-margin="false"
+            :min-lines="16"
+            :max-lines="32"
+            wrap
+            class="category-yaml-editor__ace"
+            @init="configureAceEditorPadding"
+          />
+          <div class="category-yaml-editor__hint">
+            {{ t('setting.system.categoryHint') }}
+          </div>
+        </VCardText>
+        <VCardText>
+          <VForm @submit.prevent="() => {}">
+            <div class="d-flex flex-wrap gap-4 mt-4">
+              <VBtn
+                type="submit"
+                class="me-2"
+                color="primary"
+                variant="flat"
+                prepend-icon="mdi-content-save"
+                :loading="savingCategory"
+                :disabled="loadingCategory"
+                @click="saveCategoryConfig"
+              >
+                {{ t('common.save') }}
+              </VBtn>
+            </div>
+          </VForm>
+        </VCardText>
+      </VCard>
+    </VCol>
+  </VRow>
 </template>
 
 <style scoped>
+.category-yaml-editor__ace {
+  overflow: hidden;
+  border: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
+  border-radius: var(--app-field-radius);
+  font-size: 0.8125rem;
+}
+
+.category-yaml-editor__hint {
+  color: rgba(var(--v-theme-on-surface), 0.6);
+  font-size: 0.75rem;
+  line-height: 1.25rem;
+  margin-block-start: 0.375rem;
+}
+
 .rename-format-editor__label {
   display: flex;
   align-items: center;

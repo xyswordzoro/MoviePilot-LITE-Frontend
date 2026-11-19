@@ -16,9 +16,7 @@ const ModuleTestView = defineAsyncComponent(() => import('@/views/system/ModuleT
 const WordsView = defineAsyncComponent(() => import('@/views/system/WordsView.vue'))
 const CacheView = defineAsyncComponent(() => import('@/views/system/CacheView.vue'))
 const AccountSettingService = defineAsyncComponent(() => import('@/views/system/ServiceView.vue'))
-const ShortcutLogDialog = defineAsyncComponent(() => import('@/components/dialog/ShortcutLogDialog.vue'))
 const ShortcutToolDialog = defineAsyncComponent(() => import('@/components/dialog/ShortcutToolDialog.vue'))
-const SiteLogDialog = defineAsyncComponent(() => import('@/components/dialog/SiteLogDialog.vue'))
 
 // 定时服务在捷径与仪表板中共用的图标，避免两个入口的视觉语义漂移。
 export const SCHEDULER_SHORTCUT_ICON = 'mdi-list-box'
@@ -61,20 +59,6 @@ export function useShortcutTools() {
       component: RuleTestView,
       maxWidth: '65rem',
       titleText: t('shortcut.rule.subtitle'),
-    },
-    {
-      title: t('shortcut.siteLog.title'),
-      subtitle: t('shortcut.siteLog.subtitle'),
-      icon: 'mdi-rss',
-      dialog: 'siteLog',
-      customDialog: SiteLogDialog,
-    },
-    {
-      title: t('shortcut.log.title'),
-      subtitle: t('shortcut.log.subtitle'),
-      icon: 'mdi-file-document',
-      dialog: 'logging',
-      customDialog: ShortcutLogDialog,
     },
     {
       title: t('shortcut.network.title'),

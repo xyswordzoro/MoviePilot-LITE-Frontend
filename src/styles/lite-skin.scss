@@ -1,6 +1,18 @@
 /* MoviePilot-Lite 轻量皮肤：ACRU 风格平面化材质（亮色主题）
    注意：所有选择器只使用一层 html 作用域，避免嵌套出 html html 无法匹配 */
 
+// 登录页壁纸路由豁免：外壳透明露出壁纸（选择器带 app-wrapper 前缀，特异性高于下方底色规则）
+html[data-theme='light'] .app-wrapper--login-wallpaper .layout-wrapper,
+html[data-theme='light'] .app-wrapper--login-wallpaper .page-content-container,
+html[data-theme='light'] .app-wrapper--login-wallpaper .v-main,
+html[data-theme='light'] .app-wrapper--login-wallpaper .v-application,
+html[data-theme='dark'] .app-wrapper--login-wallpaper .layout-wrapper,
+html[data-theme='dark'] .app-wrapper--login-wallpaper .page-content-container,
+html[data-theme='dark'] .app-wrapper--login-wallpaper .v-main,
+html[data-theme='dark'] .app-wrapper--login-wallpaper .v-application {
+  background: transparent !important;
+}
+
 html[data-theme='light'] {
   // 页面底色
   .layout-wrapper,

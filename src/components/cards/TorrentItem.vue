@@ -1,9 +1,9 @@
 <script lang="ts" setup>
 import type { PropType } from 'vue'
 import { formatFileSize, formatDateDifference } from '@/@core/utils/formatters'
-import api from '@/api'
 import type { Context } from '@/api/types'
-import { getCachedSiteIcon } from '@/utils/siteIconCache'
+import { buildTorrentSpecs } from '@/utils/torrentSpecs'
+import { resolveTorrentTitle } from '@/utils/torrentTitle'
 import { downloadedTorrentMap, markTorrentDownloaded } from '@/utils/torrentDownloadCache'
 import { openSharedDialog } from '@/composables/useSharedDialog'
 
@@ -23,40 +23,13 @@ const media = ref(props.torrent?.media_info)
 // 识别元数据
 const meta = ref(props.torrent?.meta_info)
 
-// 站点图标
-const siteIcon = ref('')
-
 const isDownloaded = computed(() => Boolean(torrent.value?.enclosure && downloadedTorrentMap[torrent.value.enclosure]))
 
-// 查询站点图标
-async function getSiteIcon(site: number | undefined) {
-  if (!site) {
-    siteIcon.value = ''
-    return
-  }
+// 精简后的关键规格（分辨率/编码/来源/字幕等），避免整排彩色标签
+const specInfo = computed(() => buildTorrentSpecs(torrent.value, meta.value))
 
-  try {
-    const icon = await getCachedSiteIcon(site, async () => {
-      try {
-        const response = await api.get(`site/icon/${site}`)
-
-        return response?.data?.icon || ''
-      } catch (error) {
-        console.error('Failed to load site icon:', error)
-        return ''
-      }
-    })
-    // 只提交当前站点的响应，避免 Context 快速切换时旧请求覆盖新图标。
-    if (torrent.value?.site === site) {
-      siteIcon.value = icon
-    }
-  } catch (error) {
-    console.error('Failed to load site icon:', error)
-    if (torrent.value?.site === site) {
-      siteIcon.value = ''
-    }
-  }
-}
+// 站点发布名常为英文，优先显示中文作品名
+const displayTitle = computed(() => resolveTorrentTitle(media.value, meta.value, torrent.value))
 
 // 获取优惠类型样式
 function getPromotionClass(downloadVolumeFactor: number | undefined, uploadVolumeFactor: number | undefined) {
@@ -73,7 +46,7 @@ async function handleAddDownload() {
   openSharedDialog(
     AddDownloadDialog,
     {
-      title: `${media.value?.title_year || meta.value?.name} ${meta.value?.season_episode || ''}`,
+      title: `${displayTitle.value} ${meta.value?.season_episode || ''}`,
       media: media.value,
       torrent: torrent.value,
     },
@@ -108,252 +81,209 @@ watch(
     torrent.value = value?.torrent_info
     media.value = value?.media_info
     meta.value = value?.meta_info
-    getSiteIcon(value?.torrent_info?.site)
   },
   { immediate: true },
 )
 </script>
 
 <template>
-  <!-- Hover 命中区域保持静止，避免列表项上浮后底边反复触发 mouseleave。 -->
-  <div class="torrent-item-hover-area w-100">
-    <VListItem
-      :value="props.torrent?.torrent_info?.enclosure"
-      class="app-hover-lift-card pa-3 mb-2 rounded torrent-item overflow-hidden"
-      :class="{ 'border-start border-success border-3 opacity-85': isDownloaded }"
-      @click="handleAddDownload"
-    >
-      <!-- 优惠标签 -->
-      <div
+  <div
+    class="torrent-row"
+    :class="{ 'is-downloaded': isDownloaded }"
+    :title="torrent?.title"
+    @click="handleAddDownload"
+  >
+    <div class="ep-cell">
+      <span v-if="meta?.season_episode" class="chip-season">{{ meta.season_episode }}</span>
+      <span class="ep-name text-truncate">{{ displayTitle }}</span>
+      <span
         v-if="torrent?.downloadvolumefactor !== 1 || torrent?.uploadvolumefactor !== 1"
-        class="discount-banner text-white px-2 py-1 text-sm font-weight-bold rounded-bl-lg"
+        class="promo-sm text-white"
         :class="getPromotionClass(torrent?.downloadvolumefactor, torrent?.uploadvolumefactor)"
+        :title="torrent?.volume_factor"
       >
         {{ torrent?.volume_factor }}
-      </div>
+      </span>
+    </div>
 
-      <template v-slot:prepend>
-        <div class="d-flex flex-column align-center pr-3" :title="torrent?.site_name">
-          <VImg
-            v-if="siteIcon"
-            :src="siteIcon"
-            :alt="torrent?.site_name"
-            class="rounded mb-1 site-icon"
-            width="32"
-            height="32"
-          />
-          <VAvatar
-            v-else
-            size="32"
-            class="mb-1 text-caption bg-primary-lighten-4 text-primary font-weight-bold site-icon"
-          >
-            {{ torrent?.site_name?.substring(0, 1) }}
-          </VAvatar>
-        </div>
-      </template>
+    <div class="spec-cell">
+      <span
+        v-for="spec in specInfo.specs"
+        :key="spec.text"
+        class="chip"
+        :class="`chip-${spec.tone}`"
+      >
+        {{ spec.text }}
+      </span>
+      <span v-if="specInfo.extra" class="chip chip-more">+{{ specInfo.extra }}</span>
+    </div>
 
-      <VListItemTitle class="whitespace-normal">
-        <div class="d-flex flex-row flex-wrap align-center mb-2">
-          <span class="text-h6 font-weight-bold me-2">{{ media?.title ?? meta?.name }}</span>
-          <VChip
-            v-if="meta?.season_episode"
-            class="chip-season rounded-sm font-weight-bold"
-            variant="elevated"
-            size="small"
-          >
-            {{ meta?.season_episode }}
-          </VChip>
-        </div>
+    <span class="site-cell text-truncate">{{ torrent?.site_name }}</span>
+    <span class="seed">↑ {{ torrent?.seeders ?? 0 }}</span>
+    <span v-if="torrent?.size" class="size">{{ formatFileSize(torrent.size) }}</span>
+    <span v-else class="size" />
 
-        <div class="text-subtitle-2 font-weight-medium mb-2 break-all" :title="torrent?.title">
-          {{ torrent?.title }}
-        </div>
-
-        <div
-          class="text-body-2 text-medium-emphasis mb-2 break-all"
-          :title="meta?.subtitle || torrent?.description || '暂无描述'"
-        >
-          {{ meta?.subtitle || torrent?.description || '暂无描述' }}
-        </div>
-
-        <!-- 发布时间 -->
-        <div v-if="torrent?.pubdate" class="d-flex align-center mb-2">
-          <VIcon size="small" color="grey" icon="mdi-clock-outline" class="me-1"></VIcon>
-          <span class="text-sm text-medium-emphasis">{{ formatDateDifference(torrent.pubdate) }}</span>
-        </div>
-
-        <div class="d-flex flex-wrap gap-1 mb-2">
-          <!-- 流媒体平台 -->
-          <VChip v-if="meta?.web_source" class="chip-web-source rounded-sm" size="x-small" variant="elevated">
-            {{ meta?.web_source }}
-          </VChip>
-
-          <!-- 版本标签 -->
-          <VChip v-if="meta?.edition" class="chip-edition rounded-sm" size="x-small" variant="elevated">
-            {{ meta?.edition }}
-          </VChip>
-
-          <!-- 分辨率标签 -->
-          <VChip v-if="meta?.resource_pix" class="chip-resolution rounded-sm" size="x-small" variant="elevated">
-            {{ meta?.resource_pix }}
-          </VChip>
-
-          <!-- 编码标签 -->
-          <VChip v-if="meta?.video_encode" class="chip-codec rounded-sm" size="x-small" variant="elevated">
-            {{ meta?.video_encode }}
-          </VChip>
-
-          <!-- 制作组标签 -->
-          <VChip v-if="meta?.resource_team" class="chip-team rounded-sm" size="x-small" variant="elevated">
-            {{ meta?.resource_team }}
-          </VChip>
-
-          <!-- 其他标签 -->
-          <VChip
-            v-for="(label, index) in torrent?.labels"
-            :key="index"
-            class="chip-label rounded-sm"
-            size="x-small"
-            variant="elevated"
-          >
-            {{ label }}
-          </VChip>
-
-          <!-- 特殊标签 -->
-          <VChip v-if="torrent?.hit_and_run" class="chip-hr rounded-sm" size="x-small" variant="elevated"> H&R </VChip>
-          <VChip v-if="torrent?.freedate_diff" class="chip-expire rounded-sm" size="x-small" variant="elevated">
-            {{ torrent?.freedate_diff }}
-          </VChip>
-        </div>
-      </VListItemTitle>
-
-      <template v-slot:append>
-        <div class="d-flex flex-column align-end gap-2">
-          <div class="d-flex align-center gap-3">
-            <span v-if="torrent?.seeders" class="d-flex align-center font-weight-bold">
-              <VIcon size="small" color="success" icon="mdi-arrow-up" class="mr-1"></VIcon>
-              {{ torrent?.seeders }}
-            </span>
-            <span v-if="torrent?.peers" class="d-flex align-center font-weight-bold">
-              <VIcon size="small" color="warning" icon="mdi-arrow-down" class="mr-1"></VIcon>
-              {{ torrent?.peers }}
-            </span>
-          </div>
-
-          <div class="d-flex align-center">
-            <VChip v-if="torrent?.size" color="primary" size="x-small" variant="elevated" class="rounded-sm mr-2">
-              {{ formatFileSize(torrent.size) }}
-            </VChip>
-
-            <VBtn icon size="small" variant="text" color="primary" @click.stop="openTorrentDetail">
-              <VIcon icon="mdi-information-outline"></VIcon>
-            </VBtn>
-          </div>
-        </div>
-      </template>
-    </VListItem>
+    <span class="publish">
+      <span v-if="torrent?.pubdate">{{ formatDateDifference(torrent.pubdate) }}</span>
+      <VBtn
+        icon
+        size="x-small"
+        variant="text"
+        class="row-detail-btn"
+        title="查看详情"
+        @click.stop="openTorrentDetail"
+      >
+        <VIcon icon="mdi-information-outline" size="14" />
+      </VBtn>
+    </span>
   </div>
 </template>
 
 <style scoped>
-.discount-banner {
-  position: absolute;
-  z-index: 3;
-  inset-block-start: 0;
-  inset-inline-end: 0;
+.torrent-row {
+  align-items: center;
+  border-block-end: 1px solid rgba(var(--v-theme-on-surface), 0.06);
+  cursor: pointer;
+  display: grid;
+  font-size: 12.5px;
+  gap: 12px;
+  grid-template-columns: 1.6fr 2.2fr 0.7fr 0.8fr 0.9fr 0.9fr;
+  min-block-size: 38px;
+  padding: 9px 14px;
 }
 
-.torrent-item-hover-area {
-  inline-size: 100%;
+.torrent-row:hover {
+  background: rgba(var(--v-theme-primary), 0.05);
 }
 
-.torrent-item {
-  border: var(--app-card-light-border);
+.torrent-row.is-downloaded {
+  background: rgba(46, 158, 85, 0.08);
+  box-shadow: inset 3px 0 0 #2e9e55;
 }
 
-.torrent-item-hover-area:hover .torrent-item {
-  border-color: rgba(var(--v-theme-primary), 0.3);
-  transform: translate3d(0, -0.25rem, 0);
+.ep-cell {
+  align-items: center;
+  display: flex;
+  gap: 8px;
+  min-inline-size: 0;
 }
 
 .chip-season {
-  background-color: #3f51b5;
-  color: white;
+  background: rgba(var(--v-theme-primary), 0.12);
+  border-radius: 6px;
+  color: rgb(var(--v-theme-primary));
+  flex-shrink: 0;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 1px 7px;
+  white-space: nowrap;
 }
 
-.chip-web-source {
-  background-color: #8000ff;
-  color: white;
+.ep-name {
+  color: rgba(var(--v-theme-on-surface), 0.96);
+  font-weight: 700;
 }
 
-.chip-edition {
-  background-color: #f44336;
-  color: white;
+.promo-sm {
+  border-radius: 5px;
+  flex-shrink: 0;
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 0 5px;
+}
+
+.spec-cell {
+  display: flex;
+  gap: 5px;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.chip {
+  border-radius: 5px;
+  font-size: 11px;
+  padding: 1px 7px;
+  white-space: nowrap;
 }
 
 .chip-resolution {
-  background-color: #7b1fa2;
-  color: white;
+  background: rgba(255, 179, 0, 0.16);
+  color: #b7791f;
+  font-weight: 600;
 }
 
-.chip-codec {
-  background-color: #ff9800;
-  color: white;
+.chip-subtitle {
+  background: rgba(46, 158, 85, 0.12);
+  color: #2e9e55;
 }
 
-.chip-team {
-  background-color: #00897b;
-  color: white;
+.chip-codec,
+.chip-source,
+.chip-plain {
+  background: rgba(var(--v-theme-on-surface), 0.06);
+  color: rgba(var(--v-theme-on-surface), 0.72);
 }
 
-.chip-label {
-  background-color: #5c6bc0;
-  color: white;
+.chip-more {
+  background: transparent;
+  border: 1px dashed rgba(var(--v-theme-on-surface), 0.22);
+  color: rgba(var(--v-theme-on-surface), 0.56);
 }
 
-.chip-hr {
-  background-color: #212121;
-  color: white;
+.site-cell {
+  color: rgba(var(--v-theme-on-surface), 0.72);
+  font-weight: 500;
 }
 
-.chip-expire {
-  background-color: #7e57c2;
-  color: white;
+.seed {
+  color: #2e9e55;
+  font-weight: 600;
+  white-space: nowrap;
 }
 
-/* 优惠标签样式 */
+.size {
+  color: rgba(var(--v-theme-on-surface), 0.88);
+  font-weight: 600;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.publish {
+  align-items: center;
+  color: rgba(var(--v-theme-on-surface), 0.56);
+  display: flex;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.row-detail-btn {
+  block-size: 20px;
+  inline-size: 20px;
+  margin-inline-start: auto;
+  opacity: 0.35;
+}
+
+.torrent-row:hover .row-detail-btn {
+  opacity: 1;
+}
+
 .bg-success {
-  background-color: #4caf50;
+  background-color: #2e9e55;
 }
 
 .bg-orange {
-  background-color: #ff5722;
+  background-color: #ea8a00;
 }
 
 .bg-purple {
   background-color: #9c27b0;
 }
 
-.chip-free {
-  background-color: #4caf50;
-  color: white;
+:global(.v-theme--dark) .chip-resolution {
+  color: #e8b04a;
 }
 
-.chip-discount {
-  background-color: #ff5722;
-  color: white;
-}
-
-.chip-bonus {
-  background-color: #9c27b0;
-  color: white;
-}
-
-.site-icon {
-  transition: transform 0.2s ease;
-}
-
-.site-icon:hover {
-  transform: scale(1.1);
+:global(.v-theme--dark) .chip-subtitle {
+  color: #63c987;
 }
 </style>

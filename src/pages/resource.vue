@@ -15,7 +15,6 @@ import { useTorrentFilter, type FilterState } from '@/composables/useTorrentFilt
 import { useDynamicButton } from '@/composables/useDynamicButton'
 import { usePWA } from '@/composables/usePWA'
 import { useToast } from 'vue-toastification'
-import { useKeepAliveRefresh } from '@/composables/useKeepAliveRefresh'
 import { useUserStore } from '@/stores'
 import { buildUserPermissionContext, hasPermission } from '@/utils/permission'
 import { SearchReplaceBatchCollector, isSearchReplaceBatchEvent } from '@/utils/searchStream'
@@ -98,6 +97,21 @@ function normalizeSearchParams(params?: Partial<SearchParams> | null): SearchPar
 
 function hasSearchKeyword(params: SearchParams): boolean {
   return params.keyword.trim().length > 0
+}
+
+/** 判断两次搜索参数是否完全一致，避免重复进入页面时重复搜索。 */
+function isSameSearchParams(left: SearchParams, right: SearchParams): boolean {
+  return (
+    left.keyword === right.keyword &&
+    left.type === right.type &&
+    left.area === right.area &&
+    left.title === right.title &&
+    left.year === right.year &&
+    left.season === right.season &&
+    left.episode === right.episode &&
+    left.sites === right.sites &&
+    left.result_type === right.result_type
+  )
 }
 
 function createSearchRequestToken(): string {
@@ -233,6 +247,16 @@ const enableFilterAnimation = ref(true)
 
 // 原始数据列表（未筛选）
 const rawDataList = ref<Array<Context>>([])
+
+// 原始搜索结果快照（未筛选），供需要回溯原始结果的场景使用
+const originalDataList = ref<Array<Context>>([])
+
+// 搜索时保存的筛选状态（静默刷新后恢复用）
+const savedFilterState = ref<unknown>(null)
+
+// AI 推荐功能相关守卫（LITE 已移除 AI 功能，恒为 false）
+const isRecommending = ref(false)
+const showingAiResults = ref(false)
 
 // 原始字幕数据列表
 const rawSubtitleDataList = ref<Array<SubtitleInfo>>([])
@@ -1032,6 +1056,9 @@ watch(
     const nextSearchParams = createSearchParams(query)
     if (!hasSearchKeyword(nextSearchParams)) return
 
+    // 同一组搜索参数（例如再次点击左侧「搜索结果」）不重复发起搜索。
+    if (isSameSearchParams(nextSearchParams, activeSearchParams.value)) return
+
     activeSearchParams.value = nextSearchParams
     void fetchData()
   },
@@ -1041,16 +1068,6 @@ watch(
 // 加载数据
 onMounted(async () => {
   void fetchData()
-})
-
-useKeepAliveRefresh(async () => {
-  if (progressActive.value || isRefreshing.value || isRecommending.value || showingAiResults.value) return
-  if (hasLoadedEmptySearchResult()) return
-
-  const refreshParams = await resolveRefreshSearchParams()
-  if (!refreshParams) return
-
-  await fetchData({ force: true, params: refreshParams, silent: true })
 })
 
 // 卸载时先让所有在途请求失效，并结束 EventSource.close() 不会主动完成的搜索 Promise。
@@ -1065,7 +1082,7 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div data-glass-optical-mode="static-material">
+  <div class="resource-page" data-glass-optical-mode="static-material">
     <!-- 搜索加载状态 -->
     <VFadeTransition>
       <div
@@ -1207,7 +1224,7 @@ onUnmounted(() => {
           </ProgressiveCardGrid>
           <div
             v-else-if="!isSubtitleSearch && progressActive && streamPreviewDataList.length > 0"
-            class="grid gap-4 grid-torrent-card items-start"
+            class="grid gap-3 grid-torrent-card items-start"
           >
             <TorrentCard
               v-for="(item, index) in streamPreviewDataList"
@@ -1220,8 +1237,9 @@ onUnmounted(() => {
             v-else-if="filteredCardDataList.length > 0"
             :items="filteredCardDataList"
             :get-item-key="getTorrentItemKey"
-            :min-item-width="300"
-            :estimated-item-height="400"
+            :min-item-width="280"
+            :gap="12"
+            :estimated-item-height="166"
           >
             <template #default="{ item }">
               <TorrentCard :torrent="item" :more="item.more" />
@@ -1256,8 +1274,26 @@ onUnmounted(() => {
               <VIcon icon="mdi-file-search-outline" size="64" color="grey-lighten-1" />
               <div class="text-h6 text-grey mt-4">{{ t('torrent.noResults') }}</div>
             </div>
+            <div v-else>
+              <!-- 列表表头 -->
+              <div
+                v-if="
+                  !isSubtitleSearch &&
+                  ((progressActive && streamPreviewDataList.length > 0) ||
+                    (!progressActive && filteredRowDataList.length > 0))
+                "
+                class="torrent-table-head"
+              >
+                <span>{{ t('torrent.tableEpisode') }}</span>
+                <span>{{ t('torrent.tableSpecs') }}</span>
+                <span>{{ t('torrent.tableSite') }}</span>
+                <span>{{ t('torrent.tableSeeders') }}</span>
+                <span>{{ t('torrent.tableSize') }}</span>
+                <span>{{ t('torrent.tablePublish') }}</span>
+              </div>
+
             <div
-              v-else-if="isSubtitleSearch && progressActive && streamPreviewSubtitleDataList.length > 0"
+              v-if="isSubtitleSearch && progressActive && streamPreviewSubtitleDataList.length > 0"
               class="resource-list overflow-visible"
             >
               <div
@@ -1269,7 +1305,7 @@ onUnmounted(() => {
                 <VDivider v-if="index < streamPreviewSubtitleDataList.length - 1" class="my-2" />
               </div>
             </div>
-            <div v-else-if="isSubtitleSearch && rawSubtitleDataList.length > 0" class="resource-list">
+            <div v-if="isSubtitleSearch && rawSubtitleDataList.length > 0" class="resource-list">
               <ProgressiveCardGrid
                 :items="rawSubtitleDataList"
                 :columns="1"
@@ -1285,7 +1321,7 @@ onUnmounted(() => {
               </ProgressiveCardGrid>
             </div>
             <div
-              v-else-if="!isSubtitleSearch && progressActive && streamPreviewDataList.length > 0"
+              v-if="!isSubtitleSearch && progressActive && streamPreviewDataList.length > 0"
               class="resource-list overflow-visible"
             >
               <div
@@ -1294,23 +1330,22 @@ onUnmounted(() => {
                 class="stream-result-item"
               >
                 <TorrentItem :torrent="item" />
-                <VDivider v-if="index < streamPreviewDataList.length - 1" class="my-2" />
               </div>
             </div>
-            <div v-else-if="!isSubtitleSearch && filteredRowDataList.length > 0" class="resource-list">
+            <div v-if="!isSubtitleSearch && filteredRowDataList.length > 0" class="resource-list">
               <ProgressiveCardGrid
                 :items="filteredRowDataList"
                 :columns="1"
-                :gap="8"
-                :estimated-item-height="240"
+                :gap="0"
+                :estimated-item-height="40"
                 :overscan-rows="6"
                 :get-item-key="getTorrentItemKey"
               >
-                <template #default="{ item, index }">
+                <template #default="{ item }">
                   <TorrentItem :torrent="item" />
-                  <VDivider v-if="index < filteredRowDataList.length - 1" class="my-2" />
                 </template>
               </ProgressiveCardGrid>
+            </div>
             </div>
           </VCard>
         </div>
@@ -1504,18 +1539,42 @@ onUnmounted(() => {
 }
 
 .search-results-container {
-  position: relative;
   min-block-size: 50vh;
+  position: relative;
+}
+
+/* 与设计稿保持一致的系统字体栈 */
+.resource-page {
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', 'PingFang SC', 'Hiragino Sans GB',
+    sans-serif;
 }
 
 /* 卡片网格布局 */
 .grid-torrent-card {
-  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
 }
 
 /* 列表视图样式 */
 .resource-list-container {
-  padding: 8px;
+  overflow: hidden;
+  padding: 0;
+}
+
+.torrent-table-head {
+  align-items: center;
+  background: rgba(var(--v-theme-on-surface), 0.03);
+  border-block-end: 1px solid rgba(var(--v-theme-on-surface), 0.08);
+  color: rgba(var(--v-theme-on-surface), 0.56);
+  display: grid;
+  font-size: 11.5px;
+  font-weight: 600;
+  gap: 12px;
+  grid-template-columns: 1.6fr 2.2fr 0.7fr 0.8fr 0.9fr 0.9fr;
+  padding: 9px 14px;
+}
+
+.torrent-table-head > span:nth-child(5) {
+  text-align: right;
 }
 
 .resource-list {

@@ -1,6 +1,7 @@
 <script lang="ts" setup>
 import { getQueryValue } from '@/@core/utils'
 import { useShortcutTools } from '@/composables/useShortcutTools'
+import { openSharedDialog } from '@/composables/useSharedDialog'
 import { useI18n } from 'vue-i18n'
 
 // 国际化
@@ -12,6 +13,20 @@ const appsMenu = ref(false)
 
 // 菜单最大宽度
 const menuMaxWidth = ref(420)
+
+// 站点日志 / 实时日志独立入口（与捷径按钮同级，一键直达）
+const ShortcutLogDialog = defineAsyncComponent(() => import('@/components/dialog/ShortcutLogDialog.vue'))
+const SiteLogDialog = defineAsyncComponent(() => import('@/components/dialog/SiteLogDialog.vue'))
+
+/** 打开站点日志弹窗。 */
+function openSiteLogDialog() {
+  openSharedDialog(SiteLogDialog, {}, {}, { closeOn: ['close', 'update:modelValue'] })
+}
+
+/** 打开实时日志弹窗。 */
+function openLoggingDialog() {
+  openSharedDialog(ShortcutLogDialog, {}, {}, { closeOn: ['close', 'update:modelValue'] })
+}
 
 /** 打开快捷工具对应的共享弹窗。 */
 function openShortcutDialog(item: (typeof visibleShortcuts.value)[number]) {
@@ -31,63 +46,82 @@ onMounted(() => {
 </script>
 
 <template>
-  <VMenu
-    v-model="appsMenu"
-    :max-width="menuMaxWidth"
-    width="100%"
-    max-height="560"
-    location="top end"
-    origin="top end"
-    close-on-content-click
-    close-on-back
-    scrim
-  >
-    <!-- Menu Activator -->
-    <template #activator="{ props }">
-      <IconBtn class="ms-2" v-bind="props">
-        <VIcon icon="mdi-card-multiple-outline" />
-      </IconBtn>
-    </template>
-    <!-- Menu Content -->
-    <VCard class="overflow-hidden">
-      <VCardItem class="py-3">
-        <VCardTitle>{{ t('shortcut.title') }}</VCardTitle>
-        <template #append>
-          <IconBtn @click="appsMenu = false">
-            <VIcon icon="mdi-close" />
-          </IconBtn>
-        </template>
-      </VCardItem>
-      <VDivider />
-      <div class="pa-3">
-        <div class="grid grid-cols-2 gap-3">
-          <!-- 循环渲染快捷方式 -->
-          <div v-for="(item, index) in visibleShortcuts" :key="index">
-            <VHover v-slot="hover">
-              <!-- Hover 命中区域保持静止，避免卡片上浮后底边反复触发 mouseleave。 -->
-              <div v-bind="hover.props" class="shortcut-card-hover-area h-full">
-                <VCard
-                  flat
-                  :ripple="false"
-                  class="app-hover-lift-card pa-2 d-flex align-center cursor-pointer border h-full w-100"
-                  :class="{ 'app-hover-lift-card--hovering': hover.isHovering }"
-                  @click="openShortcutDialog(item)"
-                >
-                  <VAvatar variant="text" size="48" rounded="lg">
-                    <VIcon color="primary" :icon="item.icon" size="24" />
-                  </VAvatar>
-                  <div>
-                    <div class="text-body-1 text-high-emphasis font-weight-medium">{{ item.title }}</div>
-                    <div class="text-caption text-medium-emphasis">{{ item.subtitle }}</div>
-                  </div>
-                </VCard>
-              </div>
-            </VHover>
+  <div class="d-inline-flex align-center">
+    <!-- 站点日志独立入口 -->
+    <IconBtn
+      class="ms-2"
+      :title="t('shortcut.siteLog.title')"
+      @click="openSiteLogDialog()"
+    >
+      <VIcon icon="mdi-rss" />
+    </IconBtn>
+    <!-- 实时日志独立入口 -->
+    <IconBtn
+      class="ms-2"
+      :title="t('shortcut.log.title')"
+      @click="openLoggingDialog()"
+    >
+      <VIcon icon="mdi-file-document" />
+    </IconBtn>
+
+    <VMenu
+      v-model="appsMenu"
+      :max-width="menuMaxWidth"
+      width="100%"
+      max-height="560"
+      location="top end"
+      origin="top end"
+      close-on-content-click
+      close-on-back
+      scrim
+    >
+      <!-- Menu Activator -->
+      <template #activator="{ props }">
+        <IconBtn class="ms-2" v-bind="props">
+          <VIcon icon="mdi-card-multiple-outline" />
+        </IconBtn>
+      </template>
+      <!-- Menu Content -->
+      <VCard class="overflow-hidden">
+        <VCardItem class="py-3">
+          <VCardTitle>{{ t('shortcut.title') }}</VCardTitle>
+          <template #append>
+            <IconBtn @click="appsMenu = false">
+              <VIcon icon="mdi-close" />
+            </IconBtn>
+          </template>
+        </VCardItem>
+        <VDivider />
+        <div class="pa-3">
+          <div class="grid grid-cols-2 gap-3">
+            <!-- 循环渲染快捷方式 -->
+            <div v-for="(item, index) in visibleShortcuts" :key="index">
+              <VHover v-slot="hover">
+                <!-- Hover 命中区域保持静止，避免卡片上浮后底边反复触发 mouseleave。 -->
+                <div v-bind="hover.props" class="shortcut-card-hover-area h-full">
+                  <VCard
+                    flat
+                    :ripple="false"
+                    class="app-hover-lift-card pa-2 d-flex align-center cursor-pointer border h-full w-100"
+                    :class="{ 'app-hover-lift-card--hovering': hover.isHovering }"
+                    @click="openShortcutDialog(item)"
+                  >
+                    <VAvatar variant="text" size="48" rounded="lg">
+                      <VIcon color="primary" :icon="item.icon" size="24" />
+                    </VAvatar>
+                    <div>
+                      <div class="text-body-1 text-high-emphasis font-weight-medium">{{ item.title }}</div>
+                      <div class="text-caption text-medium-emphasis">{{ item.subtitle }}</div>
+                    </div>
+                  </VCard>
+                </div>
+              </VHover>
+            </div>
           </div>
         </div>
-      </div>
-    </VCard>
-  </VMenu>
+      </VCard>
+    </VMenu>
+  </div>
 </template>
 
 <style scoped>

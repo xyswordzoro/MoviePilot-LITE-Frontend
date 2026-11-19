@@ -42,6 +42,8 @@ const SystemSettings = ref<any>({
     WALLPAPER: 'tmdb',
     GITHUB_TOKEN: null,
     CUSTOMIZE_WALLPAPER_API_URL: null,
+    PROXY_HOST: null,
+    GLOBAL_IMAGE_CACHE: false,
     AUDIO_INPUT_PROVIDER: 'openai',
     AUDIO_INPUT_API_KEY: null,
     AUDIO_INPUT_BASE_URL: null,
@@ -54,19 +56,10 @@ const SystemSettings = ref<any>({
     AUDIO_OUTPUT_VOICE: 'alloy',
     AUDIO_OUTPUT_INCLUDE_TEXT: false,
   },
-  // 高级系统设置
+  // TMDB / 日志 / 实验室设置
+  // （大内存模式、数据库WAL、资源自动更新、GitHub/PIP加速、数据清理已改为环境变量配置，不再提供 UI）
   Advanced: {
-    // 全局
-    GLOBAL_IMAGE_CACHE: false,
-    BIG_MEMORY_MODE: false,
-    DB_WAL_ENABLE: false,
-    AUTO_UPDATE_RESOURCE: true,
-    DATA_CLEANUP_ENABLE: false,
-    DATA_CLEANUP_MESSAGE_DAYS: 90,
-    DATA_CLEANUP_DOWNLOAD_HISTORY_DAYS: 180,
-    DATA_CLEANUP_SITE_USERDATA_DAYS: 180,
-    DATA_CLEANUP_TRANSFER_HISTORY_DAYS: 365 * 3,
-    // 媒体
+    // TMDB
     RECOGNIZE_PLUGIN_FIRST: false,
     TMDB_API_DOMAIN: null,
     TMDB_API_KEY: null,
@@ -75,10 +68,6 @@ const SystemSettings = ref<any>({
     SCRAP_FOLLOW_TMDB: true,
     FANART_ENABLE: false,
     FANART_LANG: 'zh,en',
-    // 网络
-    PROXY_HOST: null,
-    GITHUB_PROXY: null,
-    PIP_PROXY: null,
     // 日志
     DEBUG: false,
     LOG_LEVEL: 'INFO',
@@ -161,18 +150,16 @@ const downloaders = ref<DownloaderConf[]>([])
 // 提示框
 const $toast = useToast()
 
-// 高级设置对话框
-const advancedDialog = ref(false)
-
 const savingBasic = ref(false)
+const savingTmdb = ref(false)
+const savingLog = ref(false)
+const savingLab = ref(false)
 const rustAccelAvailable = ref(false)
 
 
 const rustAccelHint = computed(() =>
   rustAccelAvailable.value ? t('setting.system.rustAccelHint') : t('setting.system.rustAccelUnavailableHint'),
 )
-
-const activeTab = ref('system')
 
 // 元数据语言
 const tmdbLanguageItems = [
@@ -202,11 +189,6 @@ const logLevelItems = [
   { title: t('setting.system.logLevelItems.warning'), value: 'WARNING' },
   { title: t('setting.system.logLevelItems.error'), value: 'ERROR' },
   { title: t('setting.system.logLevelItems.critical'), value: 'CRITICAL' },
-]
-
-const dataCleanupFieldRules = [
-  (v: any) => v === 0 || !!v || t('setting.system.dataCleanupDaysRequired'),
-  (v: any) => v >= 0 || t('setting.system.dataCleanupDaysMin'),
 ]
 
 // 调用API查询下载器设置
@@ -329,17 +311,62 @@ async function saveBasicSettings() {
   }
 }
 
-// 保存高级设置
-async function saveAdvancedSettings() {
-  if (!rustAccelAvailable.value) SystemSettings.value.Advanced.RUST_ACCEL = false
+// 保存 TMDB 设置（含刮削开关）
+async function saveTMDBSettings() {
+  savingTmdb.value = true
+  try {
+    const tmdbKeys = [
+      'RECOGNIZE_PLUGIN_FIRST',
+      'TMDB_API_DOMAIN',
+      'TMDB_API_KEY',
+      'TMDB_IMAGE_DOMAIN',
+      'TMDB_LOCALE',
+      'SCRAP_FOLLOW_TMDB',
+      'FANART_ENABLE',
+      'FANART_LANG',
+    ]
+    const payload = Object.fromEntries(
+      tmdbKeys.filter(key => key in SystemSettings.value.Advanced).map(key => [key, SystemSettings.value.Advanced[key]]),
+    )
+    const tmdbResult = await saveSystemSetting(payload)
+    const scrapingResult = await saveScrapingSwitchs()
 
-  // 同时保存高级设置和刮削开关设置
-  const advancedResult = await saveSystemSetting(SystemSettings.value.Advanced)
-  const scrapingResult = await saveScrapingSwitchs()
+    if (tmdbResult && scrapingResult) {
+      $toast.success(t('setting.system.settingsSaveSuccess'))
+    }
+  } finally {
+    savingTmdb.value = false
+  }
+}
 
-  if (advancedResult && scrapingResult) {
-    advancedDialog.value = false
-    $toast.success(t('setting.system.advancedSaveSuccess'))
+// 保存日志设置
+async function saveLogSettings() {
+  savingLog.value = true
+  try {
+    const logKeys = ['DEBUG', 'LOG_LEVEL', 'LOG_MAX_FILE_SIZE', 'LOG_BACKUP_COUNT', 'RSS_LOG_ENABLE']
+    const payload = Object.fromEntries(logKeys.map(key => [key, SystemSettings.value.Advanced[key]]))
+    if (await saveSystemSetting(payload)) {
+      $toast.success(t('setting.system.settingsSaveSuccess'))
+    }
+  } finally {
+    savingLog.value = false
+  }
+}
+
+// 保存实验室设置
+async function saveLabSettings() {
+  savingLab.value = true
+  try {
+    if (!rustAccelAvailable.value) SystemSettings.value.Advanced.RUST_ACCEL = false
+    const payload = {
+      TRANSFER_THREADS: SystemSettings.value.Advanced.TRANSFER_THREADS,
+      RUST_ACCEL: SystemSettings.value.Advanced.RUST_ACCEL,
+    }
+    if (await saveSystemSetting(payload)) {
+      $toast.success(t('setting.system.settingsSaveSuccess'))
+    }
+  } finally {
+    savingLab.value = false
   }
 }
 
@@ -364,45 +391,6 @@ const wallpaperItems = [
   { title: t('setting.system.wallpaperItems.customize'), value: 'customize' },
   { title: t('setting.system.wallpaperItems.none'), value: '' },
 ]
-
-// 预设部分Github加速站
-const githubMirrorsItems: string[] = [
-  // str: 'https://mirror.ghproxy.com/', // GitHub Proxy
-  // str: 'https://ghp.ci/', // GitHub Proxy 子站
-]
-
-// 预设部分PIP镜像站
-const pipMirrorsItems = [
-  'https://mirrors.tuna.tsinghua.edu.cn/pypi/web/simple', // 清华大学
-  'https://pypi.mirrors.ustc.edu.cn/simple', // 中国科技大学
-  'https://mirrors.pku.edu.cn/pypi/web/simple', // 北京大学
-  'https://mirrors.aliyun.com/pypi/simple', // 阿里云
-  'https://mirrors.cloud.tencent.com/pypi/simple', // 腾讯云
-  'https://mirrors.163.com/pypi/simple', // 网易云
-  'https://pypi.doubanio.com/simple', // 豆瓣
-  'https://mirrors.hust.edu.cn/pypi/web/simple', // 华中理工大学
-  'https://mirrors.bfsu.edu.cn/pypi/web/simple', // 北京外国语大学
-]
-
-// Github加速代理显示处理
-const githubProxyDisplay = computed({
-  get: () => {
-    return SystemSettings.value.Advanced.GITHUB_PROXY || null
-  },
-  set: val => {
-    SystemSettings.value.Advanced.GITHUB_PROXY = val === null ? '' : val
-  },
-})
-
-// PIP加速代理显示处理
-const pipProxyDisplay = computed({
-  get: () => {
-    return SystemSettings.value.Advanced.PIP_PROXY || null
-  },
-  set: val => {
-    SystemSettings.value.Advanced.PIP_PROXY = val === null ? '' : val
-  },
-})
 
 // 创建随机字符串
 function createRandomString() {
@@ -531,7 +519,7 @@ onDeactivated(() => {
 
 useSilentSettingRefresh(
   async () => {
-    if (advancedDialog.value || savingBasic.value) return
+    if (savingBasic.value) return
     await loadPageData()
   },
   {
@@ -618,6 +606,23 @@ useSilentSettingRefresh(
                 >
                 </VTextField>
               </VCol>
+              <VCol cols="12" md="6">
+                <VTextField
+                  v-model="SystemSettings.Basic.PROXY_HOST"
+                  :label="t('setting.system.proxyHost')"
+                  :hint="t('setting.system.proxyHostHint')"
+                  persistent-hint
+                  prepend-inner-icon="mdi-server-network"
+                />
+              </VCol>
+              <VCol cols="12" md="6">
+                <VSwitch
+                  v-model="SystemSettings.Basic.GLOBAL_IMAGE_CACHE"
+                  :label="t('setting.system.globalImageCache')"
+                  :hint="t('setting.system.globalImageCacheHint')"
+                  persistent-hint
+                />
+              </VCol>
             </VRow>
           </VForm>
         </VCardText>
@@ -632,15 +637,6 @@ useSilentSettingRefresh(
                 class="text-no-wrap"
               >
                 {{ t('common.save') }}
-              </VBtn>
-              <VBtn
-                color="error"
-                @click="advancedDialog = true"
-                prepend-icon="mdi-cog"
-                append-icon="mdi-dots-horizontal"
-                class="text-no-wrap setting-actions__secondary"
-              >
-                {{ t('setting.system.advancedSettings') }}
               </VBtn>
             </div>
           </VForm>
@@ -752,462 +748,332 @@ useSilentSettingRefresh(
     </VCol>
   </VRow>
 
-  <!-- 高级系统设置 -->
-  <VDialog
-    v-if="advancedDialog"
-    v-model="advancedDialog"
-    scrollable
-    max-width="60rem"
-    :fullscreen="!display.mdAndUp.value"
-  >
-    <VCard>
-      <VCardItem class="py-2">
-        <template #prepend>
-          <VIcon icon="mdi-cog" class="me-2" />
-        </template>
-        <VCardTitle>{{ t('setting.system.advancedSettings') }}</VCardTitle>
-        <VCardSubtitle>{{ t('setting.system.advancedSettingsDesc') }}</VCardSubtitle>
-      </VCardItem>
-      <VDialogCloseBtn @click="advancedDialog = false" />
-      <VCardText>
-        <VTabs v-model="activeTab" show-arrows>
-          <VTab value="system">
-            <div>{{ t('setting.system.system') }}</div>
-          </VTab>
-          <VTab value="media">
-            <div>{{ t('setting.system.media') }}</div>
-          </VTab>
-          <VTab value="network">
-            <div>{{ t('setting.system.network') }}</div>
-          </VTab>
-          <VTab value="data">
-            <div>{{ t('setting.system.data') }}</div>
-          </VTab>
-          <VTab value="log">
-            <div>{{ t('setting.system.log') }}</div>
-          </VTab>
-          <VTab value="dev">
-            <div>{{ t('setting.system.lab') }}</div>
-          </VTab>
-        </VTabs>
-        <VWindow v-model="activeTab" class="mt-5 disable-tab-transition" :touch="false">
-          <VWindowItem value="system">
-            <div>
-              <VRow>
-                <VCol cols="12" md="6">
-                  <VSwitch
-                    v-model="SystemSettings.Advanced.GLOBAL_IMAGE_CACHE"
-                    :label="t('setting.system.globalImageCache')"
-                    :hint="t('setting.system.globalImageCacheHint')"
-                    persistent-hint
-                  />
-                </VCol>
-                <VCol cols="12" md="6">
-                  <VSwitch
-                    v-model="SystemSettings.Advanced.BIG_MEMORY_MODE"
-                    :label="t('setting.system.bigMemoryMode')"
-                    :hint="t('setting.system.bigMemoryModeHint')"
-                    persistent-hint
-                  />
-                </VCol>
-                <VCol v-if="SystemSettings.Basic.DB_TYPE === 'sqlite'" cols="12" md="6">
-                  <VSwitch
-                    v-model="SystemSettings.Advanced.DB_WAL_ENABLE"
-                    :label="t('setting.system.dbWalEnable')"
-                    :hint="t('setting.system.dbWalEnableHint')"
-                    persistent-hint
-                  />
-                </VCol>
-                <VCol cols="12" md="6">
-                  <VSwitch
-                    v-model="SystemSettings.Advanced.AUTO_UPDATE_RESOURCE"
-                    :label="t('setting.system.autoUpdateResource')"
-                    :hint="t('setting.system.autoUpdateResourceHint')"
-                    persistent-hint
-                  />
-                </VCol>
-              </VRow>
-            </div>
-          </VWindowItem>
-          <VWindowItem value="media">
-            <div>
-              <VRow>
-                <VCol cols="12" md="6">
-                  <VCombobox
-                    v-model="SystemSettings.Advanced.TMDB_API_DOMAIN"
-                    :label="t('setting.system.tmdbApiDomain')"
-                    :hint="t('setting.system.tmdbApiDomainHint')"
-                    persistent-hint
-                    :placeholder="t('setting.system.tmdbApiDomainPlaceholder')"
-                    :items="['api.themoviedb.org', 'api.tmdb.org']"
-                    :rules="[(v: string) => !!v || t('setting.system.tmdbApiDomainRequired')]"
-                    prepend-inner-icon="mdi-api"
-                  />
-                </VCol>
-                <VCol cols="12" md="6">
-                  <VTextField
-                    v-model="SystemSettings.Advanced.TMDB_API_KEY"
-                    :label="t('setting.system.tmdbApiKey')"
-                    :hint="t('setting.system.tmdbApiKeyHint')"
-                    persistent-hint
-                    :placeholder="t('setting.system.tmdbApiKeyPlaceholder')"
-                    :rules="[(v: string) => !!v || t('setting.system.tmdbApiKeyRequired')]"
-                    prepend-inner-icon="mdi-key-variant"
-                  />
-                </VCol>
-                <VCol cols="12" md="6">
-                  <VCombobox
-                    v-model="SystemSettings.Advanced.TMDB_IMAGE_DOMAIN"
-                    :label="t('setting.system.tmdbImageDomain')"
-                    :hint="t('setting.system.tmdbImageDomainHint')"
-                    persistent-hint
-                    :placeholder="t('setting.system.tmdbImageDomainPlaceholder')"
-                    :items="['image.tmdb.org']"
-                    :rules="[(v: string) => !!v || t('setting.system.tmdbImageDomainRequired')]"
-                    prepend-inner-icon="mdi-image"
-                  />
-                </VCol>
-                <VCol cols="12" md="6">
-                  <VSelect
-                    v-model="SystemSettings.Advanced.TMDB_LOCALE"
-                    :label="t('setting.system.tmdbLocale')"
-                    :hint="t('setting.system.tmdbLocaleHint')"
-                    persistent-hint
-                    :placeholder="t('setting.system.tmdbLocalePlaceholder')"
-                    :items="tmdbLanguageItems"
-                    prepend-inner-icon="mdi-translate"
-                  />
-                </VCol>
-              </VRow>
-              <VRow>
-                <VCol cols="12" md="6">
-                  <VSwitch
-                    v-model="SystemSettings.Advanced.SCRAP_FOLLOW_TMDB"
-                    :label="t('setting.system.scrapFollowTmdb')"
-                    :hint="t('setting.system.scrapFollowTmdbHint')"
-                    persistent-hint
-                  />
-                </VCol>
-              </VRow>
-              <VRow>
-                <VCol cols="12" md="6">
-                  <VSwitch
-                    v-model="SystemSettings.Advanced.RECOGNIZE_PLUGIN_FIRST"
-                    :label="t('setting.system.recognizePluginFirst')"
-                    :hint="t('setting.system.recognizePluginFirstHint')"
-                    persistent-hint
-                  />
-                </VCol>
-              </VRow>
-              <VRow>
-                <VCol cols="12" md="6">
-                  <VSwitch
-                    v-model="SystemSettings.Advanced.FANART_ENABLE"
-                    :label="t('setting.system.fanartEnable')"
-                    :hint="t('setting.system.fanartEnableHint')"
-                    persistent-hint
-                  />
-                </VCol>
-                <VCol v-if="SystemSettings.Advanced.FANART_ENABLE" cols="12" md="6">
-                  <VSelect
-                    v-model="fanartLanguageSelection"
-                    :label="t('setting.system.fanartLang')"
-                    :hint="t('setting.system.fanartLangHint')"
-                    persistent-hint
-                    :items="fanartLanguageItems"
-                    multiple
-                    chips
-                    closable-chips
-                    prepend-inner-icon="mdi-translate"
-                  />
-                </VCol>
-              </VRow>
+  <!-- TMDB 设置 -->
+  <VRow>
+    <VCol cols="12">
+      <VCard>
+        <VCardItem>
+          <VCardTitle>{{ t('setting.system.tmdbSettings') }}</VCardTitle>
+          <VCardSubtitle>{{ t('setting.system.tmdbSettingsDesc') }}</VCardSubtitle>
+        </VCardItem>
+        <VCardText>
+          <VRow>
+            <VCol cols="12" md="6">
+              <VCombobox
+                v-model="SystemSettings.Advanced.TMDB_API_DOMAIN"
+                :label="t('setting.system.tmdbApiDomain')"
+                :hint="t('setting.system.tmdbApiDomainHint')"
+                persistent-hint
+                :placeholder="t('setting.system.tmdbApiDomainPlaceholder')"
+                :items="['api.themoviedb.org', 'api.tmdb.org']"
+                :rules="[(v: string) => !!v || t('setting.system.tmdbApiDomainRequired')]"
+                prepend-inner-icon="mdi-api"
+              />
+            </VCol>
+            <VCol cols="12" md="6">
+              <VTextField
+                v-model="SystemSettings.Advanced.TMDB_API_KEY"
+                :label="t('setting.system.tmdbApiKey')"
+                :hint="t('setting.system.tmdbApiKeyHint')"
+                persistent-hint
+                :placeholder="t('setting.system.tmdbApiKeyPlaceholder')"
+                :rules="[(v: string) => !!v || t('setting.system.tmdbApiKeyRequired')]"
+                prepend-inner-icon="mdi-key-variant"
+              />
+            </VCol>
+            <VCol cols="12" md="6">
+              <VCombobox
+                v-model="SystemSettings.Advanced.TMDB_IMAGE_DOMAIN"
+                :label="t('setting.system.tmdbImageDomain')"
+                :hint="t('setting.system.tmdbImageDomainHint')"
+                persistent-hint
+                :placeholder="t('setting.system.tmdbImageDomainPlaceholder')"
+                :items="['image.tmdb.org']"
+                :rules="[(v: string) => !!v || t('setting.system.tmdbImageDomainRequired')]"
+                prepend-inner-icon="mdi-image"
+              />
+            </VCol>
+            <VCol cols="12" md="6">
+              <VSelect
+                v-model="SystemSettings.Advanced.TMDB_LOCALE"
+                :label="t('setting.system.tmdbLocale')"
+                :hint="t('setting.system.tmdbLocaleHint')"
+                persistent-hint
+                :placeholder="t('setting.system.tmdbLocalePlaceholder')"
+                :items="tmdbLanguageItems"
+                prepend-inner-icon="mdi-translate"
+              />
+            </VCol>
+          </VRow>
+          <VRow>
+            <VCol cols="12" md="6">
+              <VSwitch
+                v-model="SystemSettings.Advanced.SCRAP_FOLLOW_TMDB"
+                :label="t('setting.system.scrapFollowTmdb')"
+                :hint="t('setting.system.scrapFollowTmdbHint')"
+                persistent-hint
+              />
+            </VCol>
+          </VRow>
+          <VRow>
+            <VCol cols="12" md="6">
+              <VSwitch
+                v-model="SystemSettings.Advanced.RECOGNIZE_PLUGIN_FIRST"
+                :label="t('setting.system.recognizePluginFirst')"
+                :hint="t('setting.system.recognizePluginFirstHint')"
+                persistent-hint
+              />
+            </VCol>
+          </VRow>
+          <VRow>
+            <VCol cols="12" md="6">
+              <VSwitch
+                v-model="SystemSettings.Advanced.FANART_ENABLE"
+                :label="t('setting.system.fanartEnable')"
+                :hint="t('setting.system.fanartEnableHint')"
+                persistent-hint
+              />
+            </VCol>
+            <VCol v-if="SystemSettings.Advanced.FANART_ENABLE" cols="12" md="6">
+              <VSelect
+                v-model="fanartLanguageSelection"
+                :label="t('setting.system.fanartLang')"
+                :hint="t('setting.system.fanartLangHint')"
+                persistent-hint
+                :items="fanartLanguageItems"
+                multiple
+                chips
+                closable-chips
+                prepend-inner-icon="mdi-translate"
+              />
+            </VCol>
+          </VRow>
 
-              <!-- 刮削开关设置 -->
-              <VRow class="mt-4">
-                <VCol cols="12">
-                  <VExpansionPanels>
-                    <VExpansionPanel>
-                      <VExpansionPanelTitle class="text-lg">
-                        <VIcon icon="mdi-checkbox-multiple-outline" class="me-2" />
-                        {{ t('setting.system.scrapingSwitchSettings') }}
-                        <!-- 帮助图标 -->
-                        <VTooltip location="bottom" open-delay="200">
-                          <template #activator="{ props: tooltipProps }">
-                            <VBtn
-                              v-bind="tooltipProps"
-                              icon="mdi-help-circle"
-                              size="small"
-                              variant="text"
-                              color="medium-emphasis"
-                              class="ml-2"
-                              @click.stop
-                            />
-                          </template>
-                          <div class="d-flex flex-column gap-2 py-2">
-                            <div class="d-flex align-center">
-                              <VIcon icon="mdi-file-remove" color="error" class="mr-2" />
-                              <span>{{ t('setting.system.policy.skipDesc') }}</span>
-                            </div>
-                            <div class="d-flex align-center">
-                              <VIcon icon="mdi-file-plus" color="success" class="mr-2" />
-                              <span>{{ t('setting.system.policy.missingOnlyDesc') }}</span>
-                            </div>
-                            <div class="d-flex align-center">
-                              <VIcon icon="mdi-file-replace" color="primary" class="mr-2" />
-                              <span>{{ t('setting.system.policy.overwriteDesc') }}</span>
-                            </div>
-                          </div>
-                        </VTooltip>
-                      </VExpansionPanelTitle>
-                      <VExpansionPanelText>
-                        <VRow v-for="section in scrapingConfig" :key="section.section">
-                          <VCol cols="12">
-                            <VListSubheader class="text-lg">
-                              {{ t(`setting.system.${section.section}`) }}
-                            </VListSubheader>
-                          </VCol>
-                          <VCol v-for="item in section.items" :key="item.key" cols="12" md="4">
-                            <div class="d-flex align-center">
-                              <VBtnToggle
-                                :model-value="ScrapingPolicies[item.key]"
-                                @update:model-value="ScrapingPolicies[item.key] = $event"
-                                color="primary"
-                                variant="tonal"
-                                size="small"
-                                rounded="lg"
-                              >
-                                <VBtn value="skip" color="error" size="small">
-                                  <VIcon icon="mdi-file-remove" />
-                                </VBtn>
-                                <VBtn value="missingOnly" color="success" size="small">
-                                  <VIcon icon="mdi-file-plus" />
-                                </VBtn>
-                                <VBtn value="overwrite" color="primary" size="small">
-                                  <VIcon icon="mdi-file-replace" />
-                                </VBtn>
-                              </VBtnToggle>
-                              <span class="ml-2">{{ t(item.label) }}</span>
-                            </div>
-                          </VCol>
-                          <VDivider v-if="section.section !== 'episode'" class="my-4" />
-                        </VRow>
-                      </VExpansionPanelText>
-                    </VExpansionPanel>
-                  </VExpansionPanels>
-                </VCol>
-              </VRow>
-            </div>
-          </VWindowItem>
-          <VWindowItem value="network">
-            <div>
-              <VRow>
-                <VCol cols="12" md="6">
-                  <VTextField
-                    v-model="SystemSettings.Advanced.PROXY_HOST"
-                    :label="t('setting.system.proxyHost')"
-                    :hint="t('setting.system.proxyHostHint')"
-                    persistent-hint
-                    prepend-inner-icon="mdi-server-network"
-                  />
-                </VCol>
-                <VCol cols="12" md="6">
-                  <VCombobox
-                    v-model="githubProxyDisplay"
-                    :label="t('setting.system.githubProxy')"
-                    :placeholder="t('setting.system.githubProxyPlaceholder')"
-                    :hint="t('setting.system.githubProxyHint')"
-                    persistent-hint
-                    :items="githubMirrorsItems"
-                    clearable
-                    prepend-inner-icon="mdi-github"
-                  />
-                </VCol>
-                <VCol cols="12">
-                  <VCombobox
-                    v-model="pipProxyDisplay"
-                    :label="t('setting.system.pipProxy')"
-                    :placeholder="t('setting.system.pipProxyPlaceholder')"
-                    :hint="t('setting.system.pipProxyHint')"
-                    persistent-hint
-                    :items="pipMirrorsItems"
-                    clearable
-                    prepend-inner-icon="mdi-package"
-                  />
-                </VCol>
-              </VRow>
-            </div>
-          </VWindowItem>
-          <VWindowItem value="data">
-            <div>
-              <VRow>
-                <VCol cols="12">
-                  <VSwitch
-                    v-model="SystemSettings.Advanced.DATA_CLEANUP_ENABLE"
-                    :label="t('setting.system.dataCleanupEnable')"
-                    :hint="t('setting.system.dataCleanupEnableHint')"
-                    persistent-hint
-                  />
-                </VCol>
-                <template v-if="SystemSettings.Advanced.DATA_CLEANUP_ENABLE">
-                  <VCol cols="12" md="6">
-                    <VTextField
-                      v-model.number="SystemSettings.Advanced.DATA_CLEANUP_MESSAGE_DAYS"
-                      :label="t('setting.system.dataCleanupMessageDays')"
-                      :hint="t('setting.system.dataCleanupMessageDaysHint')"
-                      persistent-hint
-                      min="0"
-                      type="number"
-                      :suffix="t('setting.system.day')"
-                      :rules="dataCleanupFieldRules"
-                      prepend-inner-icon="mdi-email-outline"
-                    />
-                  </VCol>
-                  <VCol cols="12" md="6">
-                    <VTextField
-                      v-model.number="SystemSettings.Advanced.DATA_CLEANUP_DOWNLOAD_HISTORY_DAYS"
-                      :label="t('setting.system.dataCleanupDownloadHistoryDays')"
-                      :hint="t('setting.system.dataCleanupDownloadHistoryDaysHint')"
-                      persistent-hint
-                      min="0"
-                      type="number"
-                      :suffix="t('setting.system.day')"
-                      :rules="dataCleanupFieldRules"
-                      prepend-inner-icon="mdi-download-circle-outline"
-                    />
-                  </VCol>
-                  <VCol cols="12" md="6">
-                    <VTextField
-                      v-model.number="SystemSettings.Advanced.DATA_CLEANUP_SITE_USERDATA_DAYS"
-                      :label="t('setting.system.dataCleanupSiteUserDataDays')"
-                      :hint="t('setting.system.dataCleanupSiteUserDataDaysHint')"
-                      persistent-hint
-                      min="0"
-                      type="number"
-                      :suffix="t('setting.system.day')"
-                      :rules="dataCleanupFieldRules"
-                      prepend-inner-icon="mdi-chart-line"
-                    />
-                  </VCol>
-                  <VCol cols="12" md="6">
-                    <VTextField
-                      v-model.number="SystemSettings.Advanced.DATA_CLEANUP_TRANSFER_HISTORY_DAYS"
-                      :label="t('setting.system.dataCleanupTransferHistoryDays')"
-                      :hint="t('setting.system.dataCleanupTransferHistoryDaysHint')"
-                      persistent-hint
-                      min="0"
-                      type="number"
-                      :suffix="t('setting.system.day')"
-                      :rules="dataCleanupFieldRules"
-                      prepend-inner-icon="mdi-swap-horizontal"
-                    />
-                  </VCol>
-                </template>
-              </VRow>
-            </div>
-          </VWindowItem>
-          <VWindowItem value="log">
-            <div>
-              <VRow>
-                <VCol cols="12" md="6">
-                  <VSwitch
-                    v-model="SystemSettings.Advanced.DEBUG"
-                    :label="t('setting.system.debug')"
-                    :hint="t('setting.system.debugHint')"
-                    persistent-hint
-                  />
-                </VCol>
-                <VCol cols="12" md="6">
-                  <VSelect
-                    v-if="!SystemSettings.Advanced.DEBUG"
-                    v-model="SystemSettings.Advanced.LOG_LEVEL"
-                    :label="t('setting.system.logLevel')"
-                    :hint="t('setting.system.logLevelHint')"
-                    persistent-hint
-                    :items="logLevelItems"
-                    prepend-inner-icon="mdi-format-list-bulleted"
-                  />
-                </VCol>
-                <VCol cols="12" md="6">
-                  <VTextField
-                    v-model="SystemSettings.Advanced.LOG_MAX_FILE_SIZE"
-                    :label="t('setting.system.logMaxFileSize')"
-                    :hint="t('setting.system.logMaxFileSizeHint')"
-                    persistent-hint
-                    min="1"
-                    type="number"
-                    :suffix="t('setting.system.mb')"
-                    :rules="[
-                      (v: any) => v === 0 || !!v || t('setting.system.logMaxFileSizeRequired'),
-                      (v: any) => v >= 1 || t('setting.system.logMaxFileSizeMin'),
-                    ]"
-                    prepend-inner-icon="mdi-file-document"
-                  />
-                </VCol>
-                <VCol cols="12" md="6">
-                  <VTextField
-                    v-model="SystemSettings.Advanced.LOG_BACKUP_COUNT"
-                    :label="t('setting.system.logBackupCount')"
-                    :hint="t('setting.system.logBackupCountHint')"
-                    persistent-hint
-                    min="1"
-                    type="number"
-                    :rules="[
-                      (v: any) => v === 0 || !!v || t('setting.system.logBackupCountRequired'),
-                      (v: any) => v >= 1 || t('setting.system.logBackupCountMin'),
-                    ]"
-                    prepend-inner-icon="mdi-backup-restore"
-                  />
-                </VCol>
-                <VCol cols="12" md="6">
-                  <VSwitch
-                    v-model="SystemSettings.Advanced.RSS_LOG_ENABLE"
-                    :label="t('setting.system.rssLogEnable')"
-                    :hint="t('setting.system.rssLogEnableHint')"
-                    persistent-hint
-                  />
-                </VCol>
-              </VRow>
-            </div>
-          </VWindowItem>
-          <VWindowItem value="dev">
-            <div>
-              <VRow>
-                <VCol cols="12" md="6">
-                  <VTextField
-                    v-model.number="SystemSettings.Advanced.TRANSFER_THREADS"
-                    :label="t('setting.system.transferThreads')"
-                    :hint="t('setting.system.transferThreadsHint')"
-                    persistent-hint
-                    type="number"
-                    min="1"
-                    prepend-inner-icon="mdi-swap-horizontal"
-                  />
-                </VCol>
-              </VRow>
-              <VRow>
-                <VCol cols="12" md="6">
-                  <VSwitch
-                    v-model="SystemSettings.Advanced.RUST_ACCEL"
-                    :label="t('setting.system.rustAccel')"
-                    :hint="rustAccelHint"
-                    :disabled="!rustAccelAvailable"
-                    persistent-hint
-                  />
-                </VCol>
-              </VRow>
-            </div>
-          </VWindowItem>
-        </VWindow>
-      </VCardText>
-      <VCardActions class="app-dialog-actions">
-        <VSpacer />
-        <VBtn color="primary" variant="flat" prepend-icon="mdi-content-save" @click="saveAdvancedSettings" class="px-5">
-          {{ t('common.save') }}
-        </VBtn>
-      </VCardActions>
-    </VCard>
-  </VDialog>
+          <!-- 刮削开关设置 -->
+          <VRow class="mt-4">
+            <VCol cols="12">
+              <VExpansionPanels>
+                <VExpansionPanel>
+                  <VExpansionPanelTitle class="text-lg">
+                    <VIcon icon="mdi-checkbox-multiple-outline" class="me-2" />
+                    {{ t('setting.system.scrapingSwitchSettings') }}
+                    <!-- 帮助图标 -->
+                    <VTooltip location="bottom" open-delay="200">
+                      <template #activator="{ props: tooltipProps }">
+                        <VBtn
+                          v-bind="tooltipProps"
+                          icon="mdi-help-circle"
+                          size="small"
+                          variant="text"
+                          color="medium-emphasis"
+                          class="ml-2"
+                          @click.stop
+                        />
+                      </template>
+                      <div class="d-flex flex-column gap-2 py-2">
+                        <div class="d-flex align-center">
+                          <VIcon icon="mdi-file-remove" color="error" class="mr-2" />
+                          <span>{{ t('setting.system.policy.skipDesc') }}</span>
+                        </div>
+                        <div class="d-flex align-center">
+                          <VIcon icon="mdi-file-plus" color="success" class="mr-2" />
+                          <span>{{ t('setting.system.policy.missingOnlyDesc') }}</span>
+                        </div>
+                        <div class="d-flex align-center">
+                          <VIcon icon="mdi-file-replace" color="primary" class="mr-2" />
+                          <span>{{ t('setting.system.policy.overwriteDesc') }}</span>
+                        </div>
+                      </div>
+                    </VTooltip>
+                  </VExpansionPanelTitle>
+                  <VExpansionPanelText>
+                    <VRow v-for="section in scrapingConfig" :key="section.section">
+                      <VCol cols="12">
+                        <VListSubheader class="text-lg">
+                          {{ t(`setting.system.${section.section}`) }}
+                        </VListSubheader>
+                      </VCol>
+                      <VCol v-for="item in section.items" :key="item.key" cols="12" md="4">
+                        <div class="d-flex align-center">
+                          <VBtnToggle
+                            :model-value="ScrapingPolicies[item.key]"
+                            @update:model-value="ScrapingPolicies[item.key] = $event"
+                            color="primary"
+                            variant="tonal"
+                            size="small"
+                            rounded="lg"
+                          >
+                            <VBtn value="skip" color="error" size="small">
+                              <VIcon icon="mdi-file-remove" />
+                            </VBtn>
+                            <VBtn value="missingOnly" color="success" size="small">
+                              <VIcon icon="mdi-file-plus" />
+                            </VBtn>
+                            <VBtn value="overwrite" color="primary" size="small">
+                              <VIcon icon="mdi-file-replace" />
+                            </VBtn>
+                          </VBtnToggle>
+                          <span class="ml-2">{{ t(item.label) }}</span>
+                        </div>
+                      </VCol>
+                      <VDivider v-if="section.section !== 'episode'" class="my-4" />
+                    </VRow>
+                  </VExpansionPanelText>
+                </VExpansionPanel>
+              </VExpansionPanels>
+            </VCol>
+          </VRow>
+        </VCardText>
+        <VCardActions class="app-dialog-actions">
+          <VBtn
+            color="primary"
+            variant="flat"
+            prepend-icon="mdi-content-save"
+            :loading="savingTmdb"
+            @click="saveTMDBSettings"
+            class="px-5"
+          >
+            {{ t('common.save') }}
+          </VBtn>
+        </VCardActions>
+      </VCard>
+    </VCol>
+  </VRow>
+
+  <!-- 日志设置 -->
+  <VRow>
+    <VCol cols="12">
+      <VCard>
+        <VCardItem>
+          <VCardTitle>{{ t('setting.system.log') }}</VCardTitle>
+        </VCardItem>
+        <VCardText>
+          <VRow>
+            <VCol cols="12" md="6">
+              <VSwitch
+                v-model="SystemSettings.Advanced.DEBUG"
+                :label="t('setting.system.debug')"
+                :hint="t('setting.system.debugHint')"
+                persistent-hint
+              />
+            </VCol>
+            <VCol cols="12" md="6">
+              <VSelect
+                v-if="!SystemSettings.Advanced.DEBUG"
+                v-model="SystemSettings.Advanced.LOG_LEVEL"
+                :label="t('setting.system.logLevel')"
+                :hint="t('setting.system.logLevelHint')"
+                persistent-hint
+                :items="logLevelItems"
+                prepend-inner-icon="mdi-format-list-bulleted"
+              />
+            </VCol>
+            <VCol cols="12" md="6">
+              <VTextField
+                v-model="SystemSettings.Advanced.LOG_MAX_FILE_SIZE"
+                :label="t('setting.system.logMaxFileSize')"
+                :hint="t('setting.system.logMaxFileSizeHint')"
+                persistent-hint
+                min="1"
+                type="number"
+                :suffix="t('setting.system.mb')"
+                :rules="[
+                  (v: any) => v === 0 || !!v || t('setting.system.logMaxFileSizeRequired'),
+                  (v: any) => v >= 1 || t('setting.system.logMaxFileSizeMin'),
+                ]"
+                prepend-inner-icon="mdi-file-document"
+              />
+            </VCol>
+            <VCol cols="12" md="6">
+              <VTextField
+                v-model="SystemSettings.Advanced.LOG_BACKUP_COUNT"
+                :label="t('setting.system.logBackupCount')"
+                :hint="t('setting.system.logBackupCountHint')"
+                persistent-hint
+                min="1"
+                type="number"
+                :rules="[
+                  (v: any) => v === 0 || !!v || t('setting.system.logBackupCountRequired'),
+                  (v: any) => v >= 1 || t('setting.system.logBackupCountMin'),
+                ]"
+                prepend-inner-icon="mdi-backup-restore"
+              />
+            </VCol>
+            <VCol cols="12" md="6">
+              <VSwitch
+                v-model="SystemSettings.Advanced.RSS_LOG_ENABLE"
+                :label="t('setting.system.rssLogEnable')"
+                :hint="t('setting.system.rssLogEnableHint')"
+                persistent-hint
+              />
+            </VCol>
+          </VRow>
+        </VCardText>
+        <VCardActions class="app-dialog-actions">
+          <VBtn
+            color="primary"
+            variant="flat"
+            prepend-icon="mdi-content-save"
+            :loading="savingLog"
+            @click="saveLogSettings"
+            class="px-5"
+          >
+            {{ t('common.save') }}
+          </VBtn>
+        </VCardActions>
+      </VCard>
+    </VCol>
+  </VRow>
+
+  <!-- 实验室 -->
+  <VRow>
+    <VCol cols="12">
+      <VCard>
+        <VCardItem>
+          <VCardTitle>{{ t('setting.system.lab') }}</VCardTitle>
+        </VCardItem>
+        <VCardText>
+          <VRow>
+            <VCol cols="12" md="6">
+              <VTextField
+                v-model.number="SystemSettings.Advanced.TRANSFER_THREADS"
+                :label="t('setting.system.transferThreads')"
+                :hint="t('setting.system.transferThreadsHint')"
+                persistent-hint
+                type="number"
+                min="1"
+                prepend-inner-icon="mdi-swap-horizontal"
+              />
+            </VCol>
+          </VRow>
+          <VRow>
+            <VCol cols="12" md="6">
+              <VSwitch
+                v-model="SystemSettings.Advanced.RUST_ACCEL"
+                :label="t('setting.system.rustAccel')"
+                :hint="rustAccelHint"
+                :disabled="!rustAccelAvailable"
+                persistent-hint
+              />
+            </VCol>
+          </VRow>
+        </VCardText>
+        <VCardActions class="app-dialog-actions">
+          <VBtn
+            color="primary"
+            variant="flat"
+            prepend-icon="mdi-content-save"
+            :loading="savingLab"
+            @click="saveLabSettings"
+            class="px-5"
+          >
+            {{ t('common.save') }}
+          </VBtn>
+        </VCardActions>
+      </VCard>
+    </VCol>
+  </VRow>
+
 </template>
 
 <style scoped>

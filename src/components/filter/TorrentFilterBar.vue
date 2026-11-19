@@ -69,6 +69,23 @@ const getSelectedFilters = computed(() => {
   return filters
 })
 
+// 免费/促销选项中的免费资源（免费、2x免费、Free 等）
+const freeVolumeOptions = computed(() =>
+  (props.filterOptions.freeState || []).filter(option => /免费|free|0%/i.test(option)),
+)
+
+// 当前是否只勾选了免费资源
+const isFreeOnly = computed(() => {
+  const selected = props.filterForm.freeState || []
+  const freeOptions = freeVolumeOptions.value
+  return freeOptions.length > 0 && selected.length === freeOptions.length && freeOptions.every(option => selected.includes(option))
+})
+
+// 一键只保留免费资源，再次点击取消
+function toggleFreeOnly() {
+  emit('update:filterForm', 'freeState', isFreeOnly.value ? [] : [...freeVolumeOptions.value])
+}
+
 // 给定过滤类型返回不同图标
 function getFilterIcon(key: string) {
   const icons: Record<string, string> = {
@@ -368,6 +385,20 @@ onUnmounted(() => {
           </VBtn>
 
           <div class="filter-divider"></div>
+
+          <!-- 仅免费快捷开关 -->
+          <VBtn
+            v-if="freeVolumeOptions.length > 0"
+            :variant="isFreeOnly ? 'flat' : 'tonal'"
+            :color="isFreeOnly ? 'success' : 'primary'"
+            size="small"
+            class="free-only-btn ms-2"
+            prepend-icon="mdi-gift-outline"
+            rounded="pill"
+            @click="toggleFreeOnly"
+          >
+            {{ t('torrent.freeOnly') }}
+          </VBtn>
         </div>
 
         <!-- 滚动区域：筛选条件 -->
