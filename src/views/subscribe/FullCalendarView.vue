@@ -983,7 +983,7 @@ onActivated(() => {
                   icon="mdi-check-circle"
                   size="13"
                 />
-                <span v-else class="calendar-event-state-dot"></span>
+                <span v-else-if="calendarEvent.libraryState === 'partial'" class="calendar-event-state-dot"></span>
               </div>
 
               <button
@@ -1062,9 +1062,6 @@ onActivated(() => {
                   <div class="calendar-agenda-title">{{ event.title }}</div>
                   <div class="calendar-agenda-sub">{{ t('calendar.episode', { number: event.subtitle }) }}</div>
                 </div>
-                <span class="calendar-agenda-state" :class="`calendar-agenda-state--${event.libraryState}`">
-                  {{ getDesktopLibraryStateText(event.libraryState) }}
-                </span>
               </div>
             </div>
           </template>
@@ -2292,7 +2289,7 @@ html[data-theme='transparent'] .mobile-subscribe-calendar,
 }
 
 .calendar-legend-dot--error {
-  background: rgb(var(--v-theme-error));
+  background: rgba(var(--v-theme-on-surface), 0.32);
 }
 
 .calendar-today-btn {
@@ -2573,7 +2570,7 @@ html[data-theme='transparent'] .mobile-subscribe-calendar,
 
 .calendar-agenda-item {
   display: grid;
-  grid-template-columns: 1.4rem minmax(0, 1fr) auto;
+  grid-template-columns: 1.4rem minmax(0, 1fr);
   align-items: center;
   gap: 0.5rem;
   padding-block: 0.25rem;
@@ -2600,11 +2597,6 @@ html[data-theme='transparent'] .mobile-subscribe-calendar,
 .calendar-event-row--partial {
   border-color: rgba(var(--v-theme-warning), 0.28);
   background: rgba(var(--v-theme-warning), 0.07);
-}
-
-.calendar-event-row--none {
-  border-color: rgba(var(--v-theme-error), 0.24);
-  background: rgba(var(--v-theme-error), 0.055);
 }
 
 .calendar-event-copy {
@@ -2643,7 +2635,7 @@ html[data-theme='transparent'] .mobile-subscribe-calendar,
 .calendar-event-state-dot {
   flex: 0 0 auto;
   border-radius: 999px;
-  background: rgb(var(--v-theme-error));
+  background: rgb(var(--v-theme-warning));
   block-size: 0.36rem;
   inline-size: 0.36rem;
 }
