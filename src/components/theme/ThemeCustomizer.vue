@@ -7,6 +7,7 @@ import {
   type ThemeCustomizerLayout,
   type ThemeCustomizerRadius,
   type ThemeCustomizerShadow,
+  type ThemeCustomizerSidebarPosterSource,
   type ThemeCustomizerSkin,
   type ThemeCustomizerTheme,
 } from '@/composables/useThemeCustomizer'
@@ -31,6 +32,8 @@ const {
   setSemiDarkMenu,
   setShadow,
   setSidebarPosterOpacity,
+  setSidebarPosterSize,
+  setSidebarPosterSource,
   setSkin,
   setTheme,
   settings,
@@ -40,6 +43,16 @@ const { t } = useI18n()
 const { global: globalTheme } = useTheme()
 const defaultPrimaryColor = themeCustomizerPrimaryColors[0].value
 const defaultAppModeGlassSettings = getDefaultGlassCustomizerSettings('css')
+
+// 侧栏背景图来源选项：剧集封面（竖版海报）与背景海报（横向背景）
+const sidebarPosterSourceOptions: Array<{
+  value: ThemeCustomizerSidebarPosterSource
+  title: string
+  icon: string
+}> = [
+  { value: 'poster', title: t('theme.customizer.sidebarPosterSourcePoster'), icon: 'mdi-image-portrait-outline' },
+  { value: 'backdrop', title: t('theme.customizer.sidebarPosterSourceBackdrop'), icon: 'mdi-panorama-outline' },
+]
 
 // 将主题定制器打开状态同步到根节点，供全局悬浮按钮避让右侧面板。
 function syncThemeCustomizerOpenState(isOpen: boolean) {
@@ -308,6 +321,41 @@ async function handleResetSettings() {
               hide-details
               thumb-label
               @update:model-value="setSidebarPosterOpacity(Number($event))"
+            />
+          </div>
+
+          <h3 class="theme-customizer-section-title">{{ t('theme.customizer.sidebarPosterSource') }}</h3>
+          <div class="theme-customizer-option-grid theme-customizer-option-grid--theme">
+            <div
+              v-for="source in sidebarPosterSourceOptions"
+              :key="source.value"
+              class="theme-customizer-card-option"
+              :class="{ 'is-active': settings.sidebarPosterSource === source.value }"
+              :aria-label="source.title"
+              @click="setSidebarPosterSource(source.value)"
+            >
+              <VIcon class="theme-customizer-theme-icon" :icon="source.icon" size="36" />
+              <span>{{ source.title }}</span>
+            </div>
+          </div>
+
+          <h3 class="theme-customizer-section-title">{{ t('theme.customizer.sidebarPosterSize') }}</h3>
+          <div class="theme-customizer-shadow-slider">
+            <div class="theme-customizer-shadow-slider__header">
+              <span>{{ settings.sidebarPosterSize }}%</span>
+              <span>20 - 60</span>
+            </div>
+            <VSlider
+              :model-value="settings.sidebarPosterSize"
+              :aria-label="t('theme.customizer.sidebarPosterSize')"
+              :max="60"
+              :min="20"
+              :step="2"
+              color="primary"
+              density="comfortable"
+              hide-details
+              thumb-label
+              @update:model-value="setSidebarPosterSize(Number($event))"
             />
           </div>
 

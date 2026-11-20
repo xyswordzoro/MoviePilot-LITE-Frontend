@@ -3,9 +3,13 @@ import api from '@/api'
 import type { Subscribe } from '@/api/types'
 import { useGlobalSettingsStore } from '@/stores'
 import { getDisplayImageUrl } from '@/utils/imageUtils'
+import { useThemeCustomizer } from '@/composables/useThemeCustomizer'
 
 // 全局设置（读取图片缓存开关）
 const globalSettingsStore = useGlobalSettingsStore()
+
+// 侧栏背景图来源与大小跟随主题定制器设置
+const { settings: themeCustomizerSettings } = useThemeCustomizer()
 
 interface TodayUpdateItem {
   id: number
@@ -15,12 +19,20 @@ interface TodayUpdateItem {
   image?: string | null
 }
 
-const backdropUrls = ref<string[]>([])
+// 剧集封面（竖版海报）候选
+const posterCandidates = ref<string[]>([])
+// 背景海报（订阅卡片横向背景）候选
+const backdropCandidates = ref<string[]>([])
 const activeIndex = ref(0)
+
+// 根据主题设置选择展示的图片列表
+const backdropUrls = computed(() =>
+  themeCustomizerSettings.value.sidebarPosterSource === 'poster' ? posterCandidates.value : backdropCandidates.value,
+)
 
 const activeBackdropUrl = computed(() => backdropUrls.value[activeIndex.value] || '')
 
-// 背景图取自电视剧订阅卡片的 backdrop，缺失时回退订阅海报
+// 背景海报取自电视剧订阅卡片的 backdrop，缺失时回退订阅海报
 function getSubscribeBackdropUrl(item: Subscribe) {
   const raw = item.backdrop || item.poster
   if (!raw) return ''
@@ -28,7 +40,14 @@ function getSubscribeBackdropUrl(item: Subscribe) {
   return getDisplayImageUrl(raw, globalSettingsStore.globalSettings.GLOBAL_IMAGE_CACHE)
 }
 
-// 背景图来源为「今天更新的剧集」，仅在这些剧的订阅中取 backdrop；没有订阅背景时回退今日更新的海报
+// 今日更新的竖版海报走后端图片代理
+function getTodayPosterUrl(image?: string | null) {
+  if (!image) return ''
+
+  return `${import.meta.env.VITE_API_BASE_URL}system/img/0?imgurl=${encodeURIComponent(image)}`
+}
+
+// 从「今天更新的剧集」解析候选图片；来源为背景海报时优先取该剧集订阅的 backdrop
 async function loadTodayBackdrops() {
   try {
     const [todayPayload, subscribeList] = (await Promise.all([
@@ -44,23 +63,28 @@ async function loadTodayBackdrops() {
       if (sub.name && !subByTitle.has(sub.name)) subByTitle.set(sub.name, sub)
     }
 
-    const urls: string[] = []
+    const posterUrls: string[] = []
+    const backdropUrls: string[] = []
     const seen = new Set<string>()
     for (const item of todayPayload?.items ?? []) {
       const key = `${item.tmdbid || ''}|${item.title}`
       if (seen.has(key)) continue
       seen.add(key)
 
+      const posterUrl = getTodayPosterUrl(item.image)
+      if (posterUrl) posterUrls.push(posterUrl)
+
       const sub = (item.tmdbid && subByTmdbid.get(item.tmdbid)) || subByTitle.get(item.title)
       const subscribeUrl = sub ? getSubscribeBackdropUrl(sub) : ''
       if (subscribeUrl) {
-        urls.push(subscribeUrl)
-      } else if (item.image) {
-        urls.push(`${import.meta.env.VITE_API_BASE_URL}system/img/0?imgurl=${encodeURIComponent(item.image)}`)
+        backdropUrls.push(subscribeUrl)
+      } else if (posterUrl) {
+        backdropUrls.push(posterUrl)
       }
     }
 
-    backdropUrls.value = urls.slice(0, 10)
+    posterCandidates.value = posterUrls.slice(0, 10)
+    backdropCandidates.value = backdropUrls.slice(0, 10)
     if (activeIndex.value >= backdropUrls.value.length) {
       activeIndex.value = 0
     }
@@ -94,6 +118,16 @@ onMounted(async () => {
   }, 30 * 60 * 1000)
 })
 
+// 切换图片类型时保持轮换位置有效
+watch(
+  () => themeCustomizerSettings.value.sidebarPosterSource,
+  () => {
+    if (activeIndex.value >= backdropUrls.value.length) {
+      activeIndex.value = 0
+    }
+  },
+)
+
 onBeforeUnmount(() => {
   if (rotateTimer) clearInterval(rotateTimer)
   rotateTimer = null
@@ -117,7 +151,7 @@ onBeforeUnmount(() => {
   position: absolute;
   z-index: 0;
   overflow: hidden;
-  block-size: 34%;
+  block-size: var(--sidebar-poster-height, 34%);
   inset-block-end: 0;
   inset-inline: 0;
   pointer-events: none;

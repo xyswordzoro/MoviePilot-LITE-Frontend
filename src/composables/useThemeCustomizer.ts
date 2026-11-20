@@ -77,6 +77,8 @@ export type ThemeCustomizerGlassDynamicsMode = 'fluid' | 'ripple' | 'off'
 export type ThemeCustomizerGlassQuality = 'balanced' | 'css' | 'high'
 export type ThemeCustomizerRadius = 'default' | 'extra' | 'large' | 'none' | 'small'
 export type ThemeCustomizerShadow = (typeof themeCustomizerShadowLevels)[number]
+/** 侧栏背景图的图片类型：剧集封面（竖版海报）或背景海报（订阅卡片横向背景）。 */
+export type ThemeCustomizerSidebarPosterSource = 'poster' | 'backdrop'
 export type ThemeCustomizerSkin = 'bordered' | 'default'
 export type ThemeCustomizerTheme = 'auto' | 'dark' | 'glass' | 'light' | 'purple' | 'transparent'
 
@@ -117,6 +119,10 @@ export interface ThemeCustomizerSettings {
   skin: ThemeCustomizerSkin
   /** 侧栏今日海报背景的不透明度，范围 0 到 100。 */
   sidebarPosterOpacity: number
+  /** 侧栏背景图的图片类型：剧集封面或背景海报。 */
+  sidebarPosterSource: ThemeCustomizerSidebarPosterSource
+  /** 侧栏背景图占侧栏高度的百分比，范围 20 到 60。 */
+  sidebarPosterSize: number
   /** 用户选择的主题偏好。 */
   theme: ThemeCustomizerTheme
 }
@@ -133,6 +139,7 @@ const validLayouts: ThemeCustomizerLayout[] = ['vertical', 'collapsed', 'horizon
 const validRadii: ThemeCustomizerRadius[] = ['none', 'small', 'default', 'large', 'extra']
 const validShadows: readonly ThemeCustomizerShadow[] = themeCustomizerShadowLevels
 const validSkins: ThemeCustomizerSkin[] = ['default', 'bordered']
+const validSidebarPosterSources: ThemeCustomizerSidebarPosterSource[] = ['poster', 'backdrop']
 const validThemes: ThemeCustomizerTheme[] = ['auto', 'light', 'dark', 'purple', 'transparent', 'glass']
 const legacyShadowMap: Record<string, ThemeCustomizerShadow> = {
   high: '24',
@@ -208,6 +215,8 @@ function getDefaultThemeCustomizerSettings(): ThemeCustomizerSettings {
     semiDarkMenu: false,
     shadow: '0',
     sidebarPosterOpacity: 30,
+    sidebarPosterSource: 'backdrop',
+    sidebarPosterSize: 34,
     skin: 'default',
     theme: readStoredThemePreference(),
   }
@@ -342,6 +351,15 @@ function normalizeThemeCustomizerSettings(
       typeof settings.sidebarPosterOpacity === 'number' && Number.isFinite(settings.sidebarPosterOpacity)
         ? Math.min(100, Math.max(0, Math.round(settings.sidebarPosterOpacity)))
         : fallback.sidebarPosterOpacity,
+    sidebarPosterSource: validSidebarPosterSources.includes(
+      settings.sidebarPosterSource as ThemeCustomizerSidebarPosterSource,
+    )
+      ? (settings.sidebarPosterSource as ThemeCustomizerSidebarPosterSource)
+      : fallback.sidebarPosterSource,
+    sidebarPosterSize:
+      typeof settings.sidebarPosterSize === 'number' && Number.isFinite(settings.sidebarPosterSize)
+        ? Math.min(60, Math.max(20, Math.round(settings.sidebarPosterSize)))
+        : fallback.sidebarPosterSize,
     skin: validSkins.includes(settings.skin as ThemeCustomizerSkin)
       ? (settings.skin as ThemeCustomizerSkin)
       : fallback.skin,
@@ -484,6 +502,7 @@ export function applyThemeCustomizerRootSettings(
     | 'semiDarkMenu'
     | 'shadow'
     | 'sidebarPosterOpacity'
+    | 'sidebarPosterSize'
     | 'skin'
   >,
 ) {
@@ -530,6 +549,7 @@ export function applyThemeCustomizerRootSettings(
     '--sidebar-poster-opacity',
     String(settings.sidebarPosterOpacity / 100),
   )
+  document.documentElement.style.setProperty('--sidebar-poster-height', `${settings.sidebarPosterSize}%`)
   document.body.setAttribute('data-glass-appearance', settings.glassAppearance)
   document.body.setAttribute('data-glass-quality', settings.glassQuality)
   document.body.style.setProperty(
@@ -551,6 +571,7 @@ export function applyThemeCustomizerRootSettings(
   document.body.setAttribute('data-theme-shadow', settings.shadow)
   document.body.setAttribute('data-theme-skin', settings.skin)
   document.body.style.setProperty('--sidebar-poster-opacity', String(settings.sidebarPosterOpacity / 100))
+  document.body.style.setProperty('--sidebar-poster-height', `${settings.sidebarPosterSize}%`)
 }
 
 /** 将自动主题偏好解析为当前系统对应的实际主题。 */
@@ -694,6 +715,8 @@ export function isDefaultThemeCustomizerSettings(settings: ThemeCustomizerSettin
     settings.semiDarkMenu === defaults.semiDarkMenu &&
     settings.shadow === defaults.shadow &&
     settings.sidebarPosterOpacity === defaults.sidebarPosterOpacity &&
+    settings.sidebarPosterSource === defaults.sidebarPosterSource &&
+    settings.sidebarPosterSize === defaults.sidebarPosterSize &&
     settings.skin === defaults.skin &&
     settings.theme === defaults.theme
   )
@@ -908,6 +931,18 @@ export function useThemeCustomizer() {
     })
   }
 
+  /** 更新侧栏背景图的图片类型（剧集封面 / 背景海报）。 */
+  function setSidebarPosterSource(sidebarPosterSource: ThemeCustomizerSidebarPosterSource) {
+    return updateSettings({ sidebarPosterSource })
+  }
+
+  /** 更新侧栏背景图占侧栏高度的百分比。 */
+  function setSidebarPosterSize(sidebarPosterSize: number) {
+    return updateSettings({
+      sidebarPosterSize: Math.min(60, Math.max(20, Math.round(sidebarPosterSize))),
+    })
+  }
+
   /** 将主题定制器恢复到默认设置。 */
   async function resetSettings() {
     await updateSettings({
@@ -918,6 +953,8 @@ export function useThemeCustomizer() {
       semiDarkMenu: false,
       shadow: '0',
       sidebarPosterOpacity: 30,
+      sidebarPosterSource: 'backdrop',
+      sidebarPosterSize: 34,
       skin: 'default',
       theme: 'auto',
     })
@@ -964,6 +1001,8 @@ export function useThemeCustomizer() {
     setSemiDarkMenu,
     setShadow,
     setSidebarPosterOpacity,
+    setSidebarPosterSize,
+    setSidebarPosterSource,
     setSkin,
     setTheme,
     settings: readonly(settings),
