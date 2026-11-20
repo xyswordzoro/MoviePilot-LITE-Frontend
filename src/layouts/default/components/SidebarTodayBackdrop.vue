@@ -7,33 +7,65 @@ import { getDisplayImageUrl } from '@/utils/imageUtils'
 // 全局设置（读取图片缓存开关）
 const globalSettingsStore = useGlobalSettingsStore()
 
+interface TodayUpdateItem {
+  id: number
+  title: string
+  type: string
+  tmdbid?: number | null
+  image?: string | null
+}
+
 const backdropUrls = ref<string[]>([])
 const activeIndex = ref(0)
 
 const activeBackdropUrl = computed(() => backdropUrls.value[activeIndex.value] || '')
 
-// 使用电视剧订阅卡片的横向背景图（backdrop，缺失时回退海报）
-function getBackdropUrl(item: Subscribe) {
+// 背景图取自电视剧订阅卡片的 backdrop，缺失时回退订阅海报
+function getSubscribeBackdropUrl(item: Subscribe) {
   const raw = item.backdrop || item.poster
   if (!raw) return ''
 
   return getDisplayImageUrl(raw, globalSettingsStore.globalSettings.GLOBAL_IMAGE_CACHE)
 }
 
-async function loadSubscribeBackdrops() {
+// 背景图来源为「今天更新的剧集」，仅在这些剧的订阅中取 backdrop；没有订阅背景时回退今日更新的海报
+async function loadTodayBackdrops() {
   try {
-    const list: Subscribe[] = await api.get('subscribe/')
-    const urls = (list ?? [])
-      .filter(item => item.type === '电视剧')
-      .map(getBackdropUrl)
-      .filter(Boolean)
-      .slice(0, 12)
-    backdropUrls.value = urls
+    const [todayPayload, subscribeList] = (await Promise.all([
+      api.get('dashboard/today'),
+      api.get('subscribe/'),
+    ])) as [{ items?: TodayUpdateItem[] }, Subscribe[]]
+
+    const subByTmdbid = new Map<number, Subscribe>()
+    const subByTitle = new Map<string, Subscribe>()
+    for (const sub of subscribeList ?? []) {
+      if (sub.type !== '电视剧') continue
+      if (sub.tmdbid && !subByTmdbid.has(sub.tmdbid)) subByTmdbid.set(sub.tmdbid, sub)
+      if (sub.name && !subByTitle.has(sub.name)) subByTitle.set(sub.name, sub)
+    }
+
+    const urls: string[] = []
+    const seen = new Set<string>()
+    for (const item of todayPayload?.items ?? []) {
+      const key = `${item.tmdbid || ''}|${item.title}`
+      if (seen.has(key)) continue
+      seen.add(key)
+
+      const sub = (item.tmdbid && subByTmdbid.get(item.tmdbid)) || subByTitle.get(item.title)
+      const subscribeUrl = sub ? getSubscribeBackdropUrl(sub) : ''
+      if (subscribeUrl) {
+        urls.push(subscribeUrl)
+      } else if (item.image) {
+        urls.push(`${import.meta.env.VITE_API_BASE_URL}system/img/0?imgurl=${encodeURIComponent(item.image)}`)
+      }
+    }
+
+    backdropUrls.value = urls.slice(0, 10)
     if (activeIndex.value >= backdropUrls.value.length) {
       activeIndex.value = 0
     }
   } catch (error) {
-    console.warn('读取订阅背景图失败:', error)
+    console.warn('读取今日更新背景图失败:', error)
   }
 }
 
@@ -52,11 +84,11 @@ function initActiveIndex() {
 let rotateTimer: ReturnType<typeof setInterval> | null = null
 
 onMounted(async () => {
-  await loadSubscribeBackdrops()
+  await loadTodayBackdrops()
   initActiveIndex()
 
   rotateTimer = setInterval(async () => {
-    await loadSubscribeBackdrops()
+    await loadTodayBackdrops()
     if (!backdropUrls.value.length) return
     activeIndex.value = (activeIndex.value + 1) % backdropUrls.value.length
   }, 30 * 60 * 1000)
@@ -85,7 +117,7 @@ onBeforeUnmount(() => {
   position: absolute;
   z-index: 0;
   overflow: hidden;
-  block-size: 46%;
+  block-size: 34%;
   inset-block-end: 0;
   inset-inline: 0;
   pointer-events: none;
