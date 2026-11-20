@@ -7,9 +7,7 @@ import { openSharedDialog } from '@/composables/useSharedDialog'
 import { useAuthStore, useUserStore, useGlobalSettingsStore } from '@/stores'
 import { useI18n } from 'vue-i18n'
 import { useTheme } from 'vuetify'
-import { SUPPORTED_LOCALES, SupportedLocale } from '@/types/i18n'
 import { checkPrefersColorSchemeIsDark } from '@/@core/utils'
-import { getCurrentLocale, setI18nLanguage } from '@/plugins/i18n'
 import { saveLocalTheme } from '@/@core/utils/theme'
 import type { ThemeSwitcherTheme } from '@layouts/types'
 import { useConfirm } from '@/composables/useConfirm'
@@ -42,7 +40,7 @@ const globalSettingsStore = useGlobalSettingsStore()
 // 国际化
 const { t } = useI18n()
 // PWA
-const { appMode, uiMode, setUIMode } = usePWA()
+const { uiMode, setUIMode } = usePWA()
 
 // 提示框
 const $toast = useToast()
@@ -55,9 +53,6 @@ const showUserMenu = ref(false)
 
 // 主题菜单是否显示
 const showThemeMenu = ref(false)
-
-// 语言菜单是否显示
-const showLanguageMenu = ref(false)
 
 // 自定义CSS
 const customCSS = ref('')
@@ -240,10 +235,8 @@ function siteAuthDone() {
 }
 
 // 从用户 Store中获取信息
-const superUser = computed(() => userStore.superUser)
 const userPermissions = computed(() => buildUserPermissionContext(userStore.superUser, userStore.permissions))
 const canAdmin = computed(() => hasPermission(userPermissions.value, 'admin'))
-const userName = computed(() => userStore.userName)
 const avatar = computed(() => userStore.avatar || avatar1)
 const userLevel = computed(() => userStore.level)
 
@@ -316,26 +309,6 @@ const themes: ThemeSwitcherTheme[] = [
     icon: 'mdi-gradient-horizontal',
   },
 ]
-
-function getThemeLayoutTitle(layout: ThemeCustomizerSettings['layout']) {
-  switch (layout) {
-    case 'collapsed':
-      return t('theme.customizer.layoutCollapsed')
-    case 'horizontal':
-      return t('theme.customizer.layoutHorizontal')
-    case 'vertical':
-    default:
-      return t('theme.customizer.layoutVertical')
-  }
-}
-
-const currentThemeSummary = computed(() => {
-  const themeTitle = themes.find(theme => theme.name === currentThemeName.value)?.title || t('theme.auto')
-  const layoutTitle = appMode.value ? '' : getThemeLayoutTitle(themeCustomizerSettings.value.layout)
-
-  if (layoutTitle) return `${themeTitle} · ${layoutTitle}`
-  return themeTitle
-})
 
 // Ace 跟随 Vuetify 当前生效主题，避免 auto 模式或弹窗打开后切主题时颜色不同步。
 const editorTheme = computed(() => (globalTheme.current.value.dark ? 'github_dark' : 'github_light_default'))
@@ -493,38 +466,6 @@ try {
   console.error(t('theme.deviceNotSupport'))
 }
 
-// 语言相关功能
-const currentLocale = ref<SupportedLocale>(getCurrentLocale())
-
-// 支持的语言列表
-const locales = computed(() => {
-  return Object.entries(SUPPORTED_LOCALES).map(([key, locale]) => ({
-    value: key as SupportedLocale,
-    title: locale.title,
-    flag: locale.flag,
-    icon: `flag-${key.split('-')[0]}`,
-  }))
-})
-
-// 切换语言
-async function changeLocale(locale: SupportedLocale) {
-  showLanguageMenu.value = false
-  try {
-    await setI18nLanguage(locale)
-    currentLocale.value = locale
-    // 刷新页面
-    window.location.reload()
-  } catch (error) {
-    console.error(error)
-  }
-}
-
-// 获取当前语言图标
-const getCurrentIcon = computed(() => {
-  const locale = locales.value.find(l => l.value === currentLocale.value)
-  return locale?.flag || '🌐'
-})
-
 // 获取当前主题图标
 const getThemeIcon = computed(() => {
   const theme = themes.find(t => t.name === currentThemeName.value)
@@ -563,34 +504,17 @@ onUnmounted(() => {
     <VMenu
       v-model="showUserMenu"
       activator="parent"
-      width="15rem"
+      width="13.5rem"
       location="bottom end"
       offset="14px"
       class="user-menu"
       :close-on-content-click="true"
       scrim
     >
-      <VList class="pt-0">
-        <!-- 👉 User Avatar & Name -->
-        <VListItem class="py-4" bg-color="primary" bg-opacity="0.05">
-          <template #prepend>
-            <VAvatar size="60" color="primary" rounded="sm" class="border-2 border-opacity-10">
-              <VImg :src="avatar" />
-            </VAvatar>
-          </template>
-          <div>
-            <span class="text-primary text-sm font-medium d-block">
-              {{ superUser ? t('user.admin') : t('user.normal') }}
-            </span>
-            <span class="text-high-emphasis text-lg font-weight-bold">
-              {{ userName }}
-            </span>
-          </div>
-        </VListItem>
-        <VDivider class="mb-2" />
-        <div class="px-2">
+      <VList class="user-menu-list py-1" density="compact">
+        <div class="px-1">
           <!-- 👉 Profile -->
-          <VListItem link @click="router.push('/profile')" class="mb-1 rounded-lg" hover>
+          <VListItem link @click="router.push('/profile')" class="user-menu-item mb-1" hover>
             <template #prepend>
               <VIcon icon="mdi-account-outline" />
             </template>
@@ -619,16 +543,13 @@ onUnmounted(() => {
           </VListItem>
 
           <!-- 👉 UI模式设置 - 使用嵌套菜单 -->
-          <VMenu location="end" offset-x width="15rem" v-model="showUIModeMenu" :close-on-content-click="true">
+          <VMenu location="end" offset-x width="13.5rem" v-model="showUIModeMenu" :close-on-content-click="true">
             <template v-slot:activator="{ props: menuProps }">
               <VListItem v-bind="menuProps" class="mb-1 rounded-lg" hover>
                 <template #prepend>
                   <VIcon :icon="getUIModeIcon" />
                 </template>
                 <VListItemTitle>{{ t('common.uiMode') }}</VListItemTitle>
-                <VListItemSubtitle>
-                  {{ uiModes.find(m => m.name === uiMode)?.title || t('theme.autoUI') }}
-                </VListItemSubtitle>
                 <template #append>
                   <VIcon icon="mdi-chevron-right" size="small" />
                 </template>
@@ -654,16 +575,13 @@ onUnmounted(() => {
           </VMenu>
 
           <!-- 👉 主题设置 - 使用嵌套菜单 -->
-          <VMenu location="end" offset-x width="15rem" v-model="showThemeMenu" :close-on-content-click="true">
+          <VMenu location="end" offset-x width="13.5rem" v-model="showThemeMenu" :close-on-content-click="true">
             <template v-slot:activator="{ props: menuProps }">
               <VListItem v-bind="menuProps" class="mb-1 rounded-lg" hover>
                 <template #prepend>
                   <VIcon :icon="getThemeIcon" />
                 </template>
                 <VListItemTitle>{{ t('common.theme') }}</VListItemTitle>
-                <VListItemSubtitle>
-                  {{ currentThemeSummary }}
-                </VListItemSubtitle>
                 <template #append>
                   <VIcon icon="mdi-chevron-right" size="small" />
                 </template>
@@ -707,40 +625,6 @@ onUnmounted(() => {
             </VList>
           </VMenu>
 
-          <!-- 👉 语言设置 - 使用嵌套菜单 -->
-          <VMenu location="end" offset-x width="15rem" v-model="showLanguageMenu" :close-on-content-click="true">
-            <template v-slot:activator="{ props: menuProps }">
-              <VListItem v-bind="menuProps" class="mb-1 rounded-lg" hover>
-                <template #prepend>
-                  <span class="me-4">{{ getCurrentIcon }}</span>
-                </template>
-                <VListItemTitle>
-                  {{ locales.find(l => l.value === currentLocale)?.title || t('common.language') }}
-                </VListItemTitle>
-                <template #append>
-                  <VIcon icon="mdi-chevron-right" size="small" />
-                </template>
-              </VListItem>
-            </template>
-            <VList>
-              <VListItem
-                v-for="locale in locales"
-                :key="locale.value"
-                @click="changeLocale(locale.value)"
-                :active="currentLocale === locale.value"
-                class="mb-1"
-              >
-                <template #prepend>
-                  <span class="text-xl me-2">{{ locale.flag }}</span>
-                </template>
-                <VListItemTitle>{{ locale.title }}</VListItemTitle>
-                <template #append v-if="currentLocale === locale.value">
-                  <VIcon icon="mdi-check" color="primary" size="small" />
-                </template>
-              </VListItem>
-            </VList>
-          </VMenu>
-
           <!-- 👉 FAQ -->
           <VListItem href="https://movie-pilot.org" target="_blank" class="mb-1 rounded-lg" hover>
             <template #prepend>
@@ -769,10 +653,10 @@ onUnmounted(() => {
           </VListItem>
         </div>
         <!-- 👉 Logout -->
-        <div class="px-2 mt-3 mb-2">
-          <VBtn color="error" block class="py-3" elevation="2" @click="logout">
+        <div class="px-1 mt-2 mb-1">
+          <VBtn color="error" block class="user-menu-logout" elevation="0" rounded="lg" @click="logout">
             <template #prepend>
-              <VIcon icon="mdi-logout" />
+              <VIcon icon="mdi-logout" size="18" />
             </template>
             {{ t('app.logout') }}
           </VBtn>
@@ -784,7 +668,45 @@ onUnmounted(() => {
 </template>
 
 <style lang="scss" scoped>
-.v-list-item__prepend {
+.user-menu-list :deep(.v-list-item) {
+  min-block-size: 38px;
+  padding-inline: 8px;
+  border-radius: 8px;
+}
+
+.user-menu-list :deep(.v-list-item-title) {
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.4;
+}
+
+.user-menu-list :deep(.v-list-item__prepend) {
   min-inline-size: 24px !important;
+}
+
+.user-menu-list :deep(.v-list-item__prepend .v-icon) {
+  font-size: 20px;
+  opacity: 0.76;
+}
+
+.user-menu-list :deep(.v-list-item__append .v-icon) {
+  font-size: 18px;
+  opacity: 0.5;
+}
+
+.user-menu-list :deep(.v-divider) {
+  margin-block: 6px;
+  opacity: 0.6;
+}
+
+.user-menu-logout {
+  min-block-size: 38px;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0;
+}
+
+.user-menu-logout .v-icon {
+  font-size: 18px;
 }
 </style>
