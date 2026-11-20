@@ -297,7 +297,7 @@ async function handleResetSettings() {
               :class="{ 'is-active': settings.theme === theme.value }"
               @click="setTheme(theme.value)"
             >
-              <VIcon class="theme-customizer-theme-icon" :icon="theme.icon" size="36" />
+              <VIcon class="theme-customizer-theme-icon" :icon="theme.icon" size="32" />
               <span>{{ theme.title }}</span>
             </div>
           </div>
@@ -334,7 +334,7 @@ async function handleResetSettings() {
               :aria-label="source.title"
               @click="setSidebarPosterSource(source.value)"
             >
-              <VIcon class="theme-customizer-theme-icon" :icon="source.icon" size="36" />
+              <VIcon class="theme-customizer-theme-icon" :icon="source.icon" size="32" />
               <span>{{ source.title }}</span>
             </div>
           </div>
@@ -514,7 +514,7 @@ async function handleResetSettings() {
   block-size: 100vh !important;
   border-inline-start: 1px solid rgba(var(--v-theme-on-surface), 0.08) !important;
   box-shadow: var(--app-surface-shadow) !important;
-  inline-size: 420px !important;
+  inline-size: 378px !important;
   inset-block-start: 0 !important;
   inset-inline-end: 0 !important;
   max-block-size: none !important;
@@ -573,7 +573,7 @@ async function handleResetSettings() {
 .theme-customizer-title {
   margin: 0;
   color: rgba(var(--v-theme-on-surface), var(--v-high-emphasis-opacity));
-  font-size: 1.45rem;
+  font-size: 1.3rem;
   font-weight: 600;
   line-height: 1.2;
 }
@@ -599,16 +599,16 @@ async function handleResetSettings() {
 }
 
 .theme-customizer-section {
-  padding-block-end: 28px;
-  padding-inline: 32px;
+  padding-block-end: 24px;
+  padding-inline: 28px;
 }
 
 .theme-customizer-section-title {
   color: rgba(var(--v-theme-on-surface), var(--v-high-emphasis-opacity));
-  font-size: 1.1rem;
+  font-size: 1rem;
   font-weight: 600;
   line-height: 1.25;
-  margin-block: 28px 16px;
+  margin-block: 24px 14px;
 }
 
 .theme-customizer-section-note {
@@ -620,8 +620,8 @@ async function handleResetSettings() {
 
 .theme-customizer-color-grid {
   display: grid;
-  gap: 12px;
-  grid-template-columns: repeat(auto-fill, 48px);
+  gap: 10px;
+  grid-template-columns: repeat(auto-fill, 44px);
 }
 
 .theme-customizer-color-option {
@@ -630,12 +630,12 @@ async function handleResetSettings() {
   align-items: center;
   justify-content: center;
   border: 1px solid rgba(var(--v-theme-on-surface), 0.12);
-  border-radius: 10px;
+  border-radius: 9px;
   appearance: none;
-  block-size: 48px;
+  block-size: 44px;
   color: rgba(var(--v-theme-on-surface), var(--v-high-emphasis-opacity));
   cursor: pointer;
-  inline-size: 48px;
+  inline-size: 44px;
   transition:
     border-color 0.18s ease,
     background-color 0.18s ease,
@@ -650,9 +650,9 @@ async function handleResetSettings() {
 
 .theme-customizer-color-swatch {
   display: block;
-  border-radius: 8px;
-  block-size: 30px;
-  inline-size: 30px;
+  border-radius: 7px;
+  block-size: 27px;
+  inline-size: 27px;
 }
 
 .theme-customizer-color-option--picker {
@@ -671,12 +671,12 @@ async function handleResetSettings() {
 
 .theme-customizer-option-grid {
   display: grid;
-  gap: 16px;
+  gap: 12px;
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
 .theme-customizer-option-grid--theme {
-  grid-template-columns: repeat(auto-fit, minmax(96px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(88px, 1fr));
 }
 
 .theme-customizer-card-option,
@@ -689,8 +689,8 @@ async function handleResetSettings() {
   appearance: none;
   color: rgba(var(--v-theme-on-surface), var(--v-high-emphasis-opacity));
   cursor: pointer;
-  font-size: 1rem;
-  gap: 10px;
+  font-size: 0.9rem;
+  gap: 8px;
   transition:
     border-color 0.18s ease,
     background-color 0.18s ease,
@@ -708,13 +708,13 @@ async function handleResetSettings() {
 
 .theme-customizer-card-option {
   justify-content: center;
-  padding: 16px;
-  min-block-size: 112px;
+  padding: 14px;
+  min-block-size: 100px;
 }
 
 .theme-customizer-preview-grid {
   display: grid;
-  gap: 16px;
+  gap: 12px;
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 

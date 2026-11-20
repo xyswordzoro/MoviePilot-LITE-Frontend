@@ -555,7 +555,7 @@ onUnmounted(() => {
                 </template>
               </VListItem>
             </template>
-            <VList>
+            <VList class="user-menu-list py-1" density="compact">
               <VListItem
                 v-for="mode in uiModes"
                 :key="mode.name"
@@ -587,7 +587,7 @@ onUnmounted(() => {
                 </template>
               </VListItem>
             </template>
-            <VList>
+            <VList class="user-menu-list py-1" density="compact">
               <VListItem @click="showThemeCustomizerDrawer">
                 <template #prepend>
                   <VIcon icon="mdi-tune-variant" />
@@ -667,38 +667,45 @@ onUnmounted(() => {
   </VAvatar>
 </template>
 
-<style lang="scss" scoped>
-.user-menu-list :deep(.v-list-item) {
+<style lang="scss">
+/* 一级与二级菜单共用紧凑样式；子菜单内容挂载在 body 下，需使用全局选择器 */
+.user-menu-list .v-list-item {
   min-block-size: 38px;
   padding-inline: 8px;
   border-radius: 8px;
 }
 
-.user-menu-list :deep(.v-list-item-title) {
+.user-menu-list .v-list-item-title {
   font-size: 13px;
   font-weight: 500;
   line-height: 1.4;
 }
 
-.user-menu-list :deep(.v-list-item__prepend) {
+.user-menu-list .v-list-item__prepend {
   min-inline-size: 24px !important;
 }
 
-.user-menu-list :deep(.v-list-item__prepend .v-icon) {
+.user-menu-list .v-list-item__prepend .v-icon {
   font-size: 20px;
   opacity: 0.76;
 }
 
-.user-menu-list :deep(.v-list-item__append .v-icon) {
+.user-menu-list .v-list-item__append .v-icon {
   font-size: 18px;
   opacity: 0.5;
 }
 
-.user-menu-list :deep(.v-divider) {
+.user-menu-list .v-divider {
   margin-block: 6px;
   opacity: 0.6;
 }
 
+.user-menu-list .v-list-item--active .v-list-item-title {
+  color: rgb(var(--v-theme-primary));
+}
+</style>
+
+<style lang="scss" scoped>
 .user-menu-logout {
   min-block-size: 38px;
   font-size: 13px;
