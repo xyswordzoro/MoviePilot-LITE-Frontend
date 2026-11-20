@@ -2,7 +2,7 @@
 import { debounce } from 'lodash-es'
 import { useToast } from 'vue-toastification'
 import api from '@/api'
-import type { StorageConf, TransferHistory } from '@/api/types'
+import type { Site, StorageConf, TransferHistory } from '@/api/types'
 import ReorganizeDialog from '@/components/dialog/ReorganizeDialog.vue'
 import TransferQueueDialog from '@/components/dialog/TransferQueueDialog.vue'
 import ProgressDialog from '@/components/dialog/ProgressDialog.vue'
@@ -19,6 +19,7 @@ import { useGlobalSettingsStore, useUserStore } from '@/stores'
 import { openSharedDialog } from '@/composables/useSharedDialog'
 import { buildUserPermissionContext, hasPermission } from '@/utils/permission'
 import { getDisplayImageUrl } from '@/utils/imageUtils'
+import { getCachedSiteIcon } from '@/utils/siteIconCache'
 import noImage from '@images/no-image.jpeg'
 
 const TransferHistoryDeleteDialog = defineAsyncComponent(
@@ -111,6 +112,7 @@ const headers = [
     key: 'title',
     sortable: true,
     sortRaw: sortByTitle,
+    width: 206,
   },
   {
     title: t('transferHistory.pathColumn'),
@@ -118,30 +120,42 @@ const headers = [
     sortable: true,
   },
   {
+    title: t('transferHistory.siteColumn'),
+    key: 'site',
+    sortable: true,
+    width: 112,
+  },
+  {
     title: t('transferHistory.modeColumn'),
     key: 'mode',
     sortable: true,
+    width: 66,
   },
   {
     title: t('transferHistory.sizeColumn'),
     key: 'size',
     sortable: true,
     sortRaw: sortBySourceSize,
+    width: 92,
+    align: 'end' as const,
   },
   {
     title: t('transferHistory.dateColumn'),
     key: 'date',
     sortable: true,
+    width: 88,
   },
   {
     title: t('transferHistory.statusColumn'),
     key: 'status',
     sortable: true,
+    width: 74,
   },
   {
     title: '',
     key: 'actions',
     sortable: false,
+    width: 44,
   },
 ]
 
@@ -152,6 +166,7 @@ const groupHeaders = [
     key: 'title',
     sortable: true,
     sortRaw: sortByTitle,
+    width: 206,
   },
   {
     title: t('transferHistory.pathColumn'),
@@ -159,30 +174,42 @@ const groupHeaders = [
     sortable: true,
   },
   {
+    title: t('transferHistory.siteColumn'),
+    key: 'site',
+    sortable: true,
+    width: 112,
+  },
+  {
     title: t('transferHistory.modeColumn'),
     key: 'mode',
     sortable: true,
+    width: 66,
   },
   {
     title: t('transferHistory.sizeColumn'),
     key: 'size',
     sortable: true,
     sortRaw: sortBySourceSize,
+    width: 92,
+    align: 'end' as const,
   },
   {
     title: t('transferHistory.dateColumn'),
     key: 'date',
     sortable: true,
+    width: 88,
   },
   {
     title: t('transferHistory.statusColumn'),
     key: 'status',
     sortable: true,
+    width: 74,
   },
   {
     title: '',
     key: 'actions',
     sortable: false,
+    width: 44,
   },
 ]
 
@@ -362,6 +389,76 @@ const TransferDict: { [key: string]: string } = {
   rclone_move: t('transferHistory.transferMode.rclone_move'),
 }
 
+// 记录总数，用于工具栏展示。
+const totalItemsText = computed(() => totalItems.value.toLocaleString())
+
+// 拆分日期与时间，表格中上下两行展示。
+function splitDateTime(value?: string) {
+  const [date = '', time = ''] = (value ?? '').split(/\s+/)
+  return { date, time }
+}
+
+// 转移后的目标文件名。
+function getDestName(item?: TransferHistory) {
+  const path = item?.dest || ''
+  const index = path.lastIndexOf('/')
+  return index >= 0 ? path.slice(index + 1) : path
+}
+
+// 站点列表与图标缓存（按站点名称索引）。
+const allSites = ref<Site[]>([])
+const siteIcons = ref<Record<string, string>>({})
+
+// 加载站点列表，用于把记录中的站点名称转换为站点图标。
+async function loadSites() {
+  try {
+    const data: Site[] = await api.get('site/')
+    allSites.value = data
+  } catch (error) {
+    console.log(error)
+  }
+}
+
+// 按名称查找站点。
+function getSiteByName(name?: string) {
+  if (!name) return undefined
+  return allSites.value.find(site => site.name === name)
+}
+
+// 解析记录中的站点并预加载对应图标。
+async function loadSiteIcons(list: TransferHistory[]) {
+  const names = new Set(
+    list
+      .map(item => item.site)
+      .filter((site): site is string => Boolean(site)),
+  )
+
+  for (const name of names) {
+    if (siteIcons.value[name] !== undefined) continue
+
+    const site = getSiteByName(name)
+    if (!site) {
+      siteIcons.value[name] = ''
+      continue
+    }
+
+    try {
+      siteIcons.value[name] = await getCachedSiteIcon(site.id, async () => {
+        try {
+          const response = await api.get(`site/icon/${site.id}`)
+          return response?.data?.icon || ''
+        } catch (error) {
+          console.error(error)
+          return ''
+        }
+      })
+    } catch (error) {
+      console.error(error)
+      siteIcons.value[name] = ''
+    }
+  }
+}
+
 // 分页提示
 const pageTip = computed(() => {
   const begin = itemsPerPage.value * (currentPage.value - 1) + 1
@@ -469,6 +566,7 @@ async function fetchData(page = currentPage.value, count = itemsPerPage.value, o
     isRefreshed.value = true
     dataList.value = list
     totalItems.value = ensureNumber(result.data?.total, 0)
+    void loadSiteIcons(list)
     updateSearchHintList(list)
 
     return {
@@ -1128,6 +1226,7 @@ useDynamicButton({
 // 初始加载数据
 onMounted(() => {
   void loadStorages()
+  void loadSites()
   if (isDesktop.value) {
     void refreshDataFromRouteQuery()
   } else {
@@ -1158,40 +1257,62 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <VCard v-if="isDesktop">
-    <VCardItem>
-      <VCardTitle>
-        <VRow>
-          <VCol cols="8" md="6" class="flex">
-            <VCombobox
-              key="search_navbar"
-              :model-value="search"
-              @update:model-value="setSearchValue"
-              :items="searchHintList"
-              @compositionstart="isComposing = true"
-              @compositionend="isComposing = false"
-              class="text-disabled"
-              density="compact"
-              :placeholder="t('transferHistory.searchPlaceholder')"
-              :aria-label="t('transferHistory.searchPlaceholder')"
-              prepend-inner-icon="mdi-magnify"
-              variant="solo-filled"
-              max-width="25rem"
-              single-line
-              hide-details
-              flat
-              rounded="pill"
-              clearable
-            />
-          </VCol>
-          <VCol cols="4" md="6" class="text-end">
-            <VBtnGroup variant="outlined" divided rounded>
-              <VBtn :icon="group ? 'mdi-format-list-bulleted' : 'mdi-format-list-group'" @click="group = !group" />
-            </VBtnGroup>
-          </VCol>
-        </VRow>
-      </VCardTitle>
-    </VCardItem>
+  <VCard v-if="isDesktop" class="transfer-history-card">
+    <div class="transfer-history-toolbar">
+      <div class="transfer-history-heading">
+        <span class="transfer-history-heading__title">{{ t('navItems.mediaOrganize') }}</span>
+        <span v-if="totalItems" class="transfer-history-heading__count">
+          {{ t('transferHistory.totalRecords', { count: totalItemsText }) }}
+        </span>
+      </div>
+      <div class="transfer-history-toolbar__actions">
+        <VCombobox
+          key="search_navbar"
+          :model-value="search"
+          @update:model-value="setSearchValue"
+          :items="searchHintList"
+          @compositionstart="isComposing = true"
+          @compositionend="isComposing = false"
+          class="transfer-history-search"
+          density="compact"
+          :placeholder="t('transferHistory.searchPlaceholder')"
+          :aria-label="t('transferHistory.searchPlaceholder')"
+          prepend-inner-icon="mdi-magnify"
+          variant="solo-filled"
+          single-line
+          hide-details
+          flat
+          rounded="pill"
+          clearable
+        />
+        <VBtnGroup variant="outlined" divided rounded class="transfer-history-view-toggle">
+          <VTooltip :text="t('transferHistory.listMode')" location="bottom">
+            <template #activator="{ props }">
+              <VBtn
+                v-bind="props"
+                :color="group ? undefined : 'primary'"
+                :variant="group ? 'text' : 'tonal'"
+                icon="mdi-format-list-bulleted"
+                size="small"
+                @click="group = false"
+              />
+            </template>
+          </VTooltip>
+          <VTooltip :text="t('transferHistory.groupMode')" location="bottom">
+            <template #activator="{ props }">
+              <VBtn
+                v-bind="props"
+                :color="group ? 'primary' : undefined"
+                :variant="group ? 'tonal' : 'text'"
+                icon="mdi-format-list-group"
+                size="small"
+                @click="group = true"
+              />
+            </template>
+          </VTooltip>
+        </VBtnGroup>
+      </div>
+    </div>
     <!-- 分组模式 -->
     <VDataTableVirtual
       v-if="group"
@@ -1200,6 +1321,7 @@ onUnmounted(() => {
       :headers="groupHeaders"
       :items="dataList"
       :loading="loading"
+      class="transfer-history-table"
       density="compact"
       return-object
       fixed-header
@@ -1232,54 +1354,70 @@ onUnmounted(() => {
         </tr>
       </template>
       <template #item.title="{ item }">
-        <div class="d-flex align-center">
-          <VAvatar>
-            <VIcon :icon="getIcon(item.type || '')" />
-          </VAvatar>
-          <div class="d-flex flex-column ms-1">
-            <span v-if="item.type === '电视剧'" class="d-block text-high-emphasis min-w-20">
-              {{ item?.seasons }}{{ item?.episodes }}
-            </span>
-            <small>{{ item?.category }}</small>
+        <div class="transfer-history-title-cell">
+          <span class="transfer-history-type">
+            <VIcon :icon="getIcon(item.type || '')" size="15" />
+          </span>
+          <div class="transfer-history-title-cell__body">
+            <div class="transfer-history-title-cell__main">
+              <span class="transfer-history-title-cell__name">
+                {{ item.type === '电视剧' ? `${item?.seasons || ''}${item?.episodes || ''}` : item?.title }}
+              </span>
+            </div>
+            <span class="transfer-history-title-cell__meta">{{ item?.category || item?.type }}</span>
           </div>
         </div>
       </template>
       <template #item.src="{ item }">
-        <div>
-          <span>
-            <VChip variant="tonal" size="small" label class="my-1"> {{ storageDict[item?.src_storage || ''] }}</VChip>
-            <small>{{ item?.src }}</small>
-          </span>
-          <span class="text-high-emphasis text-bold"> => </span>
-          <br />
-          <span v-if="item?.dest">
-            <VChip variant="tonal" size="small" label class="my-1"> {{ storageDict[item?.dest_storage || ''] }}</VChip>
-            <small>{{ item?.dest }}</small>
-          </span>
+        <span
+          class="transfer-history-file"
+          :title="`${t('transferHistory.pathTip.src')}${item?.src || ''}
+${t('transferHistory.pathTip.dest')}${item?.dest || ''}`"
+        >
+          {{ getDestName(item) }}
+        </span>
+      </template>
+      <template #item.site="{ item }">
+        <div class="transfer-history-site" :title="item?.site || ''">
+          <img
+            v-if="siteIcons[item?.site || '']"
+            class="transfer-history-site__icon"
+            :src="siteIcons[item?.site || '']"
+            :alt="item?.site || ''"
+          />
+          <span v-else class="transfer-history-site__chip">{{ (item?.site || '?').slice(0, 1) }}</span>
+          <span class="transfer-history-site__name">{{ item?.site || t('common.unknown') }}</span>
         </div>
       </template>
       <template #item.mode="{ item }">
-        <VChip variant="outlined" color="primary" size="small">
+        <span class="transfer-history-mode">
           {{ TransferDict[item?.mode ?? ''] || t('common.unknown') }}
-        </VChip>
+        </span>
       </template>
       <template #item.status="{ item }">
-        <VChip v-if="item?.status" color="success" size="small"> {{ t('transferHistory.status.success') }} </VChip>
+        <span v-if="item?.status" class="transfer-history-status transfer-history-status--success">
+          <i></i>{{ t('transferHistory.status.success') }}
+        </span>
         <VTooltip v-else :text="item?.errmsg">
           <template #activator="{ props }">
-            <VChip v-bind="props" color="error" size="small"> {{ t('transferHistory.status.failed') }} </VChip>
+            <span v-bind="props" class="transfer-history-status transfer-history-status--failed">
+              <i></i>{{ t('transferHistory.status.failed') }}
+            </span>
           </template>
         </VTooltip>
       </template>
       <template #item.size="{ item }">
-        <small>{{ formatFileSize(item?.src_fileitem?.size || 0) }}</small>
+        <span class="transfer-history-size">{{ formatFileSize(item?.src_fileitem?.size || 0) }}</span>
       </template>
       <template #item.date="{ item }">
-        <small>{{ item?.date }}</small>
+        <span class="transfer-history-date">
+          <span>{{ splitDateTime(item?.date).date }}</span>
+          <small>{{ splitDateTime(item?.date).time }}</small>
+        </span>
       </template>
       <template #item.actions="{ item }">
-        <IconBtn>
-          <VIcon icon="mdi-dots-vertical" />
+        <IconBtn size="small" class="transfer-history-actions">
+          <VIcon icon="mdi-dots-vertical" size="18" />
           <VMenu activator="parent" close-on-content-click>
             <VList>
               <VListItem
@@ -1307,6 +1445,7 @@ onUnmounted(() => {
       :headers="headers"
       :items="dataList"
       :loading="loading"
+      class="transfer-history-table"
       density="compact"
       return-object
       fixed-header
@@ -1316,57 +1455,71 @@ onUnmounted(() => {
       :style="{ height: `${availableHeight}px` }"
     >
       <template #item.title="{ item }">
-        <div class="d-flex align-center">
-          <VAvatar>
-            <VIcon :icon="getIcon(item.type || '')" />
-          </VAvatar>
-          <div class="d-flex flex-column ms-1">
-            <span v-if="item.type === '电视剧'" class="d-block text-high-emphasis min-w-20">
-              {{ item?.title }} {{ item?.seasons }}{{ item?.episodes }}
-            </span>
-            <span v-else class="d-block text-high-emphasis min-w-20">
-              {{ item?.title }}
-            </span>
-            <small>{{ item?.category }}</small>
+        <div class="transfer-history-title-cell">
+          <span class="transfer-history-type">
+            <VIcon :icon="getIcon(item.type || '')" size="15" />
+          </span>
+          <div class="transfer-history-title-cell__body">
+            <div class="transfer-history-title-cell__main">
+              <span class="transfer-history-title-cell__name" :title="item?.title">{{ item?.title }}</span>
+              <span v-if="item.type === '电视剧' && (item?.seasons || item?.episodes)" class="transfer-history-episode">
+                {{ item?.seasons }}{{ item?.episodes }}
+              </span>
+            </div>
+            <span class="transfer-history-title-cell__meta">{{ item?.category || item?.type }}</span>
           </div>
         </div>
       </template>
       <template #item.src="{ item }">
-        <div>
-          <span>
-            <VChip variant="tonal" size="small" label class="my-1"> {{ storageDict[item?.src_storage || ''] }}</VChip>
-            <small>{{ item?.src }}</small>
-          </span>
-          <span class="text-high-emphasis text-bold"> => </span>
-          <br />
-          <span v-if="item?.dest">
-            <VChip variant="tonal" size="small" label class="my-1"> {{ storageDict[item?.dest_storage || ''] }}</VChip>
-            <small>{{ item?.dest }}</small>
-          </span>
+        <span
+          class="transfer-history-file"
+          :title="`${t('transferHistory.pathTip.src')}${item?.src || ''}
+${t('transferHistory.pathTip.dest')}${item?.dest || ''}`"
+        >
+          {{ getDestName(item) }}
+        </span>
+      </template>
+      <template #item.site="{ item }">
+        <div class="transfer-history-site" :title="item?.site || ''">
+          <img
+            v-if="siteIcons[item?.site || '']"
+            class="transfer-history-site__icon"
+            :src="siteIcons[item?.site || '']"
+            :alt="item?.site || ''"
+          />
+          <span v-else class="transfer-history-site__chip">{{ (item?.site || '?').slice(0, 1) }}</span>
+          <span class="transfer-history-site__name">{{ item?.site || t('common.unknown') }}</span>
         </div>
       </template>
       <template #item.mode="{ item }">
-        <VChip variant="outlined" color="primary" size="small">
+        <span class="transfer-history-mode">
           {{ TransferDict[item?.mode ?? ''] || t('common.unknown') }}
-        </VChip>
+        </span>
       </template>
       <template #item.status="{ item }">
-        <VChip v-if="item?.status" color="success" size="small"> {{ t('transferHistory.status.success') }} </VChip>
+        <span v-if="item?.status" class="transfer-history-status transfer-history-status--success">
+          <i></i>{{ t('transferHistory.status.success') }}
+        </span>
         <VTooltip v-else :text="item?.errmsg">
           <template #activator="{ props }">
-            <VChip v-bind="props" color="error" size="small"> {{ t('transferHistory.status.failed') }} </VChip>
+            <span v-bind="props" class="transfer-history-status transfer-history-status--failed">
+              <i></i>{{ t('transferHistory.status.failed') }}
+            </span>
           </template>
         </VTooltip>
       </template>
       <template #item.size="{ item }">
-        <small>{{ formatFileSize(item?.src_fileitem?.size || 0) }}</small>
+        <span class="transfer-history-size">{{ formatFileSize(item?.src_fileitem?.size || 0) }}</span>
       </template>
       <template #item.date="{ item }">
-        <small>{{ item?.date }}</small>
+        <span class="transfer-history-date">
+          <span>{{ splitDateTime(item?.date).date }}</span>
+          <small>{{ splitDateTime(item?.date).time }}</small>
+        </span>
       </template>
       <template #item.actions="{ item }">
-        <IconBtn>
-          <VIcon icon="mdi-dots-vertical" />
+        <IconBtn size="small" class="transfer-history-actions">
+          <VIcon icon="mdi-dots-vertical" size="18" />
           <VMenu activator="parent" close-on-content-click>
             <VList>
               <VListItem
@@ -1388,7 +1541,7 @@ onUnmounted(() => {
       <template #no-data> {{ t('transferHistory.noData') }} </template>
     </VDataTableVirtual>
     <VDivider />
-    <div class="flex items-center justify-between">
+    <div class="transfer-history-footer flex items-center justify-between">
       <div class="transfer-history-pagination__size w-auto">
         <VSelect v-model="itemsPerPage" :items="pageRange" density="compact" flat class="ms-1" />
       </div>
@@ -1400,6 +1553,7 @@ onUnmounted(() => {
         show-first-last-page
         :length="totalPage"
         :total-visible="7"
+        density="compact"
         @next="currentPage + 1"
         @prev="currentPage - 1"
       >
@@ -1655,6 +1809,360 @@ onUnmounted(() => {
 
 .v-table__wrapper {
   border-radius: 0;
+}
+
+.transfer-history-card {
+  overflow: hidden;
+  border: var(--app-card-light-border);
+  border-radius: 14px;
+}
+
+.transfer-history-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 11px 14px 11px 18px;
+  border-block-end: 1px solid rgba(var(--v-theme-on-surface), 0.07);
+}
+
+.transfer-history-heading {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: baseline;
+  gap: 9px;
+  min-inline-size: 0;
+}
+
+.transfer-history-heading__title {
+  color: rgba(var(--v-theme-on-surface), 0.92);
+  font-size: 16px;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.transfer-history-heading__count {
+  color: rgba(var(--v-theme-on-surface), 0.4);
+  font-size: 10.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.transfer-history-toolbar__actions {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  min-inline-size: 0;
+}
+
+.transfer-history-search {
+  flex: 0 1 330px;
+  min-inline-size: 180px;
+  max-inline-size: 330px;
+}
+
+.transfer-history-search .v-field {
+  background: rgba(var(--v-theme-on-surface), 0.045);
+  border-radius: 999px;
+  min-block-size: 36px;
+}
+
+.transfer-history-search .v-field__input {
+  font-size: 12px;
+  min-block-size: 36px;
+  padding-block: 0;
+}
+
+.transfer-history-search .v-field__prepend-inner,
+.transfer-history-search .v-field__append-inner {
+  align-items: center;
+  padding-block-start: 0;
+}
+
+.transfer-history-view-toggle {
+  flex: 0 0 auto;
+  block-size: 36px;
+}
+
+.transfer-history-view-toggle .v-btn {
+  inline-size: 40px;
+  min-inline-size: 40px;
+}
+
+.transfer-history-table {
+  background: transparent;
+}
+
+.transfer-history-table .v-table__wrapper > table {
+  inline-size: 100%;
+  table-layout: fixed;
+}
+
+.transfer-history-table thead th {
+  block-size: 36px;
+  padding: 0 10px !important;
+  border-block-end: 1px solid rgba(var(--v-theme-on-surface), 0.07) !important;
+  background: rgba(var(--v-theme-on-surface), 0.022);
+  color: rgba(var(--v-theme-on-surface), 0.44);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+}
+
+.transfer-history-table tbody td {
+  block-size: 52px;
+  padding: 4px 10px !important;
+  border-block-end: 1px solid rgba(var(--v-theme-on-surface), 0.055) !important;
+  vertical-align: middle;
+}
+
+.transfer-history-table tbody tr:hover td {
+  background: rgba(var(--v-theme-primary), 0.032) !important;
+}
+
+.transfer-history-table tbody tr:last-child td {
+  border-block-end: none !important;
+}
+
+.transfer-history-table thead th:first-child,
+.transfer-history-table tbody td:first-child {
+  inline-size: 44px;
+  padding-inline: 14px 0 !important;
+}
+
+.transfer-history-table thead th:last-child,
+.transfer-history-table tbody td:last-child {
+  padding-inline: 2px 8px !important;
+}
+
+.transfer-history-title-cell {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-inline-size: 0;
+}
+
+.transfer-history-type {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9px;
+  block-size: 30px;
+  inline-size: 30px;
+  background: rgba(var(--v-theme-on-surface), 0.045);
+  color: rgba(var(--v-theme-on-surface), 0.46);
+}
+
+.transfer-history-title-cell__body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-inline-size: 0;
+}
+
+.transfer-history-title-cell__main {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-inline-size: 0;
+}
+
+.transfer-history-title-cell__name {
+  overflow: hidden;
+  color: rgba(var(--v-theme-on-surface), 0.9);
+  font-size: 12.5px;
+  font-weight: 700;
+  line-height: 1.35;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.transfer-history-episode {
+  flex: 0 0 auto;
+  padding: 0 5px;
+  border-radius: 5px;
+  background: rgba(var(--v-theme-on-surface), 0.055);
+  color: rgba(var(--v-theme-on-surface), 0.56);
+  font-size: 9.5px;
+  font-weight: 800;
+  line-height: 1.6;
+  white-space: nowrap;
+}
+
+.transfer-history-title-cell__meta {
+  overflow: hidden;
+  color: rgba(var(--v-theme-on-surface), 0.38);
+  font-size: 10px;
+  font-weight: 500;
+  line-height: 1.3;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.transfer-history-file {
+  display: block;
+  overflow: hidden;
+  min-inline-size: 0;
+  color: rgba(var(--v-theme-on-surface), 0.78);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.4;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: default;
+}
+
+.transfer-history-site {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-inline-size: 0;
+}
+
+.transfer-history-site__icon {
+  flex: 0 0 auto;
+  border-radius: 5px;
+  block-size: 18px;
+  inline-size: 18px;
+  object-fit: contain;
+}
+
+.transfer-history-site__chip {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  border-radius: 5px;
+  background: rgba(var(--v-theme-on-surface), 0.07);
+  color: rgba(var(--v-theme-on-surface), 0.56);
+  font-size: 9px;
+  font-weight: 800;
+  block-size: 18px;
+  inline-size: 18px;
+}
+
+.transfer-history-site__name {
+  overflow: hidden;
+  min-inline-size: 0;
+  color: rgba(var(--v-theme-on-surface), 0.6);
+  font-size: 11px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.transfer-history-mode {
+  color: rgba(var(--v-theme-on-surface), 0.6);
+  font-size: 11.5px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.transfer-history-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 4px 2px 0;
+  border-radius: 6px;
+  color: rgba(var(--v-theme-on-surface), 0.62);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+
+.transfer-history-status i {
+  border-radius: 999px;
+  block-size: 6px;
+  inline-size: 6px;
+  background: currentColor;
+}
+
+.transfer-history-status--success i {
+  background: rgb(var(--v-theme-success));
+  box-shadow: 0 0 0 3px rgba(var(--v-theme-success), 0.1);
+}
+
+.transfer-history-status--failed {
+  padding: 2px 6px;
+  background: rgba(var(--v-theme-error), 0.055);
+  color: rgb(var(--v-theme-error));
+  cursor: help;
+}
+
+.transfer-history-status--failed i {
+  background: rgb(var(--v-theme-error));
+}
+
+.transfer-history-size {
+  display: block;
+  color: rgba(var(--v-theme-on-surface), 0.72);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.transfer-history-date {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  line-height: 1.25;
+}
+
+.transfer-history-date > span {
+  color: rgba(var(--v-theme-on-surface), 0.62);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.transfer-history-date small {
+  color: rgba(var(--v-theme-on-surface), 0.38);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.transfer-history-actions {
+  opacity: 0.5;
+  transition: opacity 0.15s ease;
+}
+
+.transfer-history-table tbody tr:hover .transfer-history-actions {
+  opacity: 1;
+}
+
+.transfer-history-table tbody td[colspan] {
+  block-size: 42px;
+  background: rgba(var(--v-theme-on-surface), 0.022) !important;
+}
+
+.transfer-history-footer {
+  min-block-size: 50px;
+  padding: 4px 14px 4px 6px;
+  border-block-start: 1px solid rgba(var(--v-theme-on-surface), 0.06);
+}
+
+.transfer-history-pagination__size {
+  inline-size: 86px;
+}
+
+.transfer-history-pagination__info {
+  color: rgba(var(--v-theme-on-surface), 0.42);
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.transfer-history-footer .v-pagination .v-btn {
+  block-size: 30px;
+  inline-size: 30px;
+  font-size: 11px;
 }
 
 .transfer-history-mobile-page {

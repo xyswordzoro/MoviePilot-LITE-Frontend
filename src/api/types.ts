@@ -258,6 +258,8 @@ export interface TransferHistory {
   image?: string
   // 下载器Hash
   download_hash?: string
+  // 来源站点名称（由下载历史关联得到）
+  site?: string
   // 状态 1-成功，0-失败
   status: boolean
   // 失败原因
