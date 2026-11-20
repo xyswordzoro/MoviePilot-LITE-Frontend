@@ -30,6 +30,7 @@ const {
   setRadius,
   setSemiDarkMenu,
   setShadow,
+  setSidebarPosterOpacity,
   setSkin,
   setTheme,
   settings,
@@ -85,7 +86,6 @@ const themeOptions = computed<Array<{ icon: string; title: string; value: ThemeC
   { title: t('theme.auto'), value: 'auto', icon: 'mdi-monitor' },
   { title: t('theme.purple'), value: 'purple', icon: 'mdi-theme-light-dark' },
   { title: t('theme.transparent'), value: 'transparent', icon: 'mdi-blur' },
-  { title: t('theme.glass'), value: 'glass', icon: 'mdi-blur-radial' },
 ])
 
 const skinOptions = computed<Array<{ title: string; value: ThemeCustomizerSkin }>>(() => [
@@ -287,6 +287,28 @@ async function handleResetSettings() {
               <VIcon class="theme-customizer-theme-icon" :icon="theme.icon" size="36" />
               <span>{{ theme.title }}</span>
             </div>
+          </div>
+
+          <VDivider class="mt-7" />
+
+          <h3 class="theme-customizer-section-title">{{ t('theme.customizer.sidebarPosterOpacity') }}</h3>
+          <div class="theme-customizer-shadow-slider">
+            <div class="theme-customizer-shadow-slider__header">
+              <span>{{ settings.sidebarPosterOpacity }}%</span>
+              <span>0 - 100</span>
+            </div>
+            <VSlider
+              :model-value="settings.sidebarPosterOpacity"
+              :aria-label="t('theme.customizer.sidebarPosterOpacity')"
+              :max="100"
+              :min="0"
+              :step="5"
+              color="primary"
+              density="comfortable"
+              hide-details
+              thumb-label
+              @update:model-value="setSidebarPosterOpacity(Number($event))"
+            />
           </div>
 
           <template v-if="showSkinSection">

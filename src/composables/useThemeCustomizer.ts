@@ -115,6 +115,8 @@ export interface ThemeCustomizerSettings {
   shadow: ThemeCustomizerShadow
   /** 非玻璃主题的边框皮肤。 */
   skin: ThemeCustomizerSkin
+  /** 侧栏今日海报背景的不透明度，范围 0 到 100。 */
+  sidebarPosterOpacity: number
   /** 用户选择的主题偏好。 */
   theme: ThemeCustomizerTheme
 }
@@ -205,6 +207,7 @@ function getDefaultThemeCustomizerSettings(): ThemeCustomizerSettings {
     radius: 'default',
     semiDarkMenu: false,
     shadow: '0',
+    sidebarPosterOpacity: 30,
     skin: 'default',
     theme: readStoredThemePreference(),
   }
@@ -335,6 +338,10 @@ function normalizeThemeCustomizerSettings(
     radius: validRadii.includes(radius as ThemeCustomizerRadius) ? (radius as ThemeCustomizerRadius) : fallback.radius,
     semiDarkMenu: typeof settings.semiDarkMenu === 'boolean' ? settings.semiDarkMenu : fallback.semiDarkMenu,
     shadow: normalizeThemeCustomizerShadow(settings.shadow),
+    sidebarPosterOpacity:
+      typeof settings.sidebarPosterOpacity === 'number' && Number.isFinite(settings.sidebarPosterOpacity)
+        ? Math.min(100, Math.max(0, Math.round(settings.sidebarPosterOpacity)))
+        : fallback.sidebarPosterOpacity,
     skin: validSkins.includes(settings.skin as ThemeCustomizerSkin)
       ? (settings.skin as ThemeCustomizerSkin)
       : fallback.skin,
@@ -476,6 +483,7 @@ export function applyThemeCustomizerRootSettings(
     | 'radius'
     | 'semiDarkMenu'
     | 'shadow'
+    | 'sidebarPosterOpacity'
     | 'skin'
   >,
 ) {
@@ -518,6 +526,10 @@ export function applyThemeCustomizerRootSettings(
   document.documentElement.setAttribute('data-theme-semi-dark-menu', String(settings.semiDarkMenu))
   document.documentElement.setAttribute('data-theme-shadow', settings.shadow)
   document.documentElement.setAttribute('data-theme-skin', settings.skin)
+  document.documentElement.style.setProperty(
+    '--sidebar-poster-opacity',
+    String(settings.sidebarPosterOpacity / 100),
+  )
   document.body.setAttribute('data-glass-appearance', settings.glassAppearance)
   document.body.setAttribute('data-glass-quality', settings.glassQuality)
   document.body.style.setProperty(
@@ -538,6 +550,7 @@ export function applyThemeCustomizerRootSettings(
   document.body.setAttribute('data-theme-semi-dark-menu', String(settings.semiDarkMenu))
   document.body.setAttribute('data-theme-shadow', settings.shadow)
   document.body.setAttribute('data-theme-skin', settings.skin)
+  document.body.style.setProperty('--sidebar-poster-opacity', String(settings.sidebarPosterOpacity / 100))
 }
 
 /** 将自动主题偏好解析为当前系统对应的实际主题。 */
@@ -680,6 +693,7 @@ export function isDefaultThemeCustomizerSettings(settings: ThemeCustomizerSettin
     settings.radius === defaults.radius &&
     settings.semiDarkMenu === defaults.semiDarkMenu &&
     settings.shadow === defaults.shadow &&
+    settings.sidebarPosterOpacity === defaults.sidebarPosterOpacity &&
     settings.skin === defaults.skin &&
     settings.theme === defaults.theme
   )
@@ -887,6 +901,13 @@ export function useThemeCustomizer() {
     return updateSettings({ semiDarkMenu })
   }
 
+  /** 更新侧栏今日海报背景的不透明度。 */
+  function setSidebarPosterOpacity(sidebarPosterOpacity: number) {
+    return updateSettings({
+      sidebarPosterOpacity: Math.min(100, Math.max(0, Math.round(sidebarPosterOpacity))),
+    })
+  }
+
   /** 将主题定制器恢复到默认设置。 */
   async function resetSettings() {
     await updateSettings({
@@ -896,6 +917,7 @@ export function useThemeCustomizer() {
       radius: 'default',
       semiDarkMenu: false,
       shadow: '0',
+      sidebarPosterOpacity: 30,
       skin: 'default',
       theme: 'auto',
     })
@@ -941,6 +963,7 @@ export function useThemeCustomizer() {
     setRadius,
     setSemiDarkMenu,
     setShadow,
+    setSidebarPosterOpacity,
     setSkin,
     setTheme,
     settings: readonly(settings),

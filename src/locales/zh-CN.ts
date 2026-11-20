@@ -221,6 +221,7 @@ export default {
       shadow: '阴影',
       shadowLevel: '层级 {level}',
       semiDarkMenu: '半暗菜单',
+      sidebarPosterOpacity: '左边栏海报透明度',
       layout: '布局',
       layoutVertical: '垂直',
       layoutCollapsed: '折叠',
@@ -1368,6 +1369,11 @@ export default {
     episodeUnit: '集',
     collapse: '收起',
     expandRemainingEpisodes: '还有 {count} 集 · 展开',
+  },
+  sidebar: {
+    promoTitle: 'MoviePilot-Lite',
+    promoSubtitle: '让影音管理更简单',
+    poweredBy: 'Powered by MoviePilot',
   },
   storage: {
     name: '名称',

@@ -129,6 +129,11 @@ const glassMaterialTintColor = computed(
     normalizeThemeMaterialAccent(themeCustomizerPrimaryColors[0].value)!.hex,
 )
 let themeValue = localStorage.getItem('theme') || 'auto'
+// 玻璃主题已移除，旧用户偏好回退到浅色，避免停留在不再维护的主题上。
+if (themeValue === 'glass') {
+  themeValue = 'light'
+  localStorage.setItem('theme', 'light')
+}
 let resumeThemeSyncTimer: number | null = null
 globalTheme.name.value = resolveInitialThemeName(themeValue)
 applyStoredThemeCustomizerAppearance(vuetifyTheme)

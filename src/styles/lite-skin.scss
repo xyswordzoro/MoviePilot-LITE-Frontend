@@ -13,6 +13,82 @@ html[data-theme='dark'] .app-wrapper--login-wallpaper .v-application {
   background: transparent !important;
 }
 
+// 导航区域滚动，底部留出今日海报渐隐区
+.layout-vertical-nav .nav-header,
+.layout-vertical-nav .nav-items {
+  position: relative;
+  z-index: 1;
+}
+
+.layout-vertical-nav .nav-items {
+  flex: 1 1 auto;
+  min-block-size: 0;
+  block-size: auto !important;
+}
+
+// 侧栏整体约为原尺寸的 90%
+.layout-vertical-nav .nav-link > a {
+  min-block-size: 38px !important;
+  block-size: 38px !important;
+  margin-block: 0 3px !important;
+  margin-inline-end: 16.2px !important;
+  padding-inline: 19.8px 14.4px !important;
+  font-size: 12.6px !important;
+  gap: 10px !important;
+}
+
+.layout-vertical-nav .nav-link > a .nav-item-icon {
+  font-size: 17px !important;
+}
+
+.layout-vertical-nav .nav-header {
+  padding-block: 16px 12px !important;
+  padding-inline: 11px !important;
+}
+
+.layout-vertical-nav .nav-header h1 {
+  font-size: 0.9rem !important;
+}
+
+// 分组标题：左侧竖向分割条 + 标题 + 右侧细线
+.layout-vertical-nav .nav-section-title {
+  margin-block: 12px 4px !important;
+  padding-inline: 20px 14.4px !important;
+}
+
+.layout-vertical-nav .nav-section-title .title-wrapper {
+  display: flex !important;
+  align-items: center !important;
+  gap: 9px !important;
+  min-inline-size: 0;
+  font-size: 10.8px;
+}
+
+.layout-vertical-nav .nav-section-title .title-text {
+  flex: 0 0 auto !important;
+  padding-inline-start: 5.4px;
+  white-space: nowrap !important;
+}
+
+.layout-vertical-nav .nav-section-title .title-wrapper::before {
+  border-radius: 5px;
+  background: rgb(var(--v-theme-primary));
+  block-size: 12.6px;
+  content: '';
+  flex: 0 0 3px !important;
+  inline-size: 3px;
+  margin-inline-end: 2px;
+  opacity: 0.75;
+}
+
+.layout-vertical-nav .nav-section-title .title-wrapper::after {
+  background: rgba(var(--v-theme-on-surface), 0.08);
+  block-size: 1px;
+  content: '';
+  flex: 1 1 auto !important;
+  margin-inline-start: 2px;
+}
+
 html[data-theme='light'] {
   // 页面底色
   .layout-wrapper,
@@ -42,12 +118,12 @@ html[data-theme='light'] {
     border-inline-end: 1px solid #e9e9ee !important;
   }
 
-  // 当前菜单项：淡紫底胶囊（覆盖原紫色渐变），文字对齐沿用原导航结构
+  // 当前菜单项：跟随主题强调色
   .layout-vertical-nav .nav-link > a.router-link-exact-active,
   .layout-vertical-nav .nav-link > a.router-link-active {
-    background: #f1ecff !important;
+    background: rgba(var(--v-theme-primary), 0.1) !important;
     background-image: none !important;
-    color: #6a3ff0 !important;
+    color: rgb(var(--v-theme-primary)) !important;
     border-radius: 9px !important;
     box-shadow: none !important;
   }
@@ -56,7 +132,7 @@ html[data-theme='light'] {
   .layout-vertical-nav .nav-link > a.router-link-active .nav-item-icon,
   .layout-vertical-nav .nav-link > a.router-link-exact-active .nav-item-title,
   .layout-vertical-nav .nav-link > a.router-link-active .nav-item-title {
-    color: #6a3ff0 !important;
+    color: rgb(var(--v-theme-primary)) !important;
   }
 
   // 内容区卡片：无重投影（保留细边）
@@ -95,7 +171,7 @@ html[data-theme='light'] {
   }
 
   .theme-navbar-actions {
-    gap: 8px !important;
+    gap: 10px !important;
   }
 
   .theme-navbar-actions .v-btn {
@@ -184,12 +260,12 @@ html[data-theme='dark'] {
     border-inline-end: 1px solid #26262c !important;
   }
 
-  // 当前菜单项：柔和紫色胶囊
+  // 当前菜单项：跟随主题强调色
   .layout-vertical-nav .nav-link > a.router-link-exact-active,
   .layout-vertical-nav .nav-link > a.router-link-active {
-    background: rgba(167, 139, 250, 0.14) !important;
+    background: rgba(var(--v-theme-primary), 0.18) !important;
     background-image: none !important;
-    color: #c9b8ff !important;
+    color: rgb(var(--v-theme-primary)) !important;
     border-radius: 9px !important;
     box-shadow: none !important;
   }
@@ -198,7 +274,7 @@ html[data-theme='dark'] {
   .layout-vertical-nav .nav-link > a.router-link-active .nav-item-icon,
   .layout-vertical-nav .nav-link > a.router-link-exact-active .nav-item-title,
   .layout-vertical-nav .nav-link > a.router-link-active .nav-item-title {
-    color: #c9b8ff !important;
+    color: rgb(var(--v-theme-primary)) !important;
   }
 
   // 内容区卡片：去阴影、加细边
@@ -239,7 +315,7 @@ html[data-theme='dark'] {
   }
 
   .theme-navbar-actions {
-    gap: 8px !important;
+    gap: 10px !important;
   }
 
   .theme-navbar-actions .v-btn {

@@ -228,6 +228,7 @@ export default {
       shadow: 'Shadows',
       shadowLevel: 'Level {level}',
       semiDarkMenu: 'Semi Dark Menu',
+      sidebarPosterOpacity: 'Sidebar poster opacity',
       layout: 'Layout',
       layoutVertical: 'Vertical',
       layoutCollapsed: 'Collapsed',
@@ -1378,6 +1379,11 @@ export default {
     episodeUnit: 'ep',
     collapse: 'Collapse',
     expandRemainingEpisodes: '{count} more episodes · Expand',
+  },
+  sidebar: {
+    promoTitle: 'MoviePilot-Lite',
+    promoSubtitle: 'Simple media management',
+    poweredBy: 'Powered by MoviePilot',
   },
   storage: {
     name: 'Name',

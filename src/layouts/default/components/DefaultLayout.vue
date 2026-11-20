@@ -9,6 +9,7 @@ import ShortcutBar from './ShortcutBar.vue'
 import UserProfile from './UserProfile.vue'
 import QuickAccess from './QuickAccess.vue'
 import HeaderTab from './HeaderTab.vue'
+import SidebarTodayBackdrop from './SidebarTodayBackdrop.vue'
 import ThemeCustomizer from '@/components/theme/ThemeCustomizer.vue'
 import { useGlobalSettingsStore, usePluginSidebarNavStore, useUserStore } from '@/stores'
 import { getNavMenus } from '@/router/i18n-menu'
@@ -689,7 +690,9 @@ onMounted(async () => {
       <VerticalNavLink v-for="item in systemMenus" :key="`system-${getMenuIdentity(item)}`" :item="item" />
     </template>
 
-    <template #after-vertical-nav-items />
+    <template #after-vertical-nav-items>
+      <SidebarTodayBackdrop />
+    </template>
 
     <!-- 👉 Dynamic Header Tab -->
     <template #dynamic-header-tab>
