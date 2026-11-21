@@ -425,22 +425,21 @@ function getSiteByName(name?: string) {
   return allSites.value.find(site => site.name === name)
 }
 
-// 解析记录中的站点并预加载对应图标。
+// 解析记录中的站点并预加载对应图标；站点列表缺失时先补拉，未命中的名称不缓存失败结果
 async function loadSiteIcons(list: TransferHistory[]) {
+  if (!allSites.value.length) {
+    await loadSites()
+  }
+
   const names = new Set(
     list
       .map(item => item.site)
-      .filter((site): site is string => Boolean(site)),
+      .filter((site): site is string => Boolean(site) && siteIcons.value[site] === undefined),
   )
 
   for (const name of names) {
-    if (siteIcons.value[name] !== undefined) continue
-
     const site = getSiteByName(name)
-    if (!site) {
-      siteIcons.value[name] = ''
-      continue
-    }
+    if (!site) continue
 
     try {
       siteIcons.value[name] = await getCachedSiteIcon(site.id, async () => {
@@ -454,10 +453,16 @@ async function loadSiteIcons(list: TransferHistory[]) {
       })
     } catch (error) {
       console.error(error)
-      siteIcons.value[name] = ''
     }
   }
 }
+
+// 站点列表晚于首次数据加载到达时，补拉图标
+watch(allSites, sites => {
+  if (sites.length && dataList.value.length) {
+    void loadSiteIcons(dataList.value)
+  }
+})
 
 // 分页提示
 const pageTip = computed(() => {
