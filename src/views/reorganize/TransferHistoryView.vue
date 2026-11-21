@@ -20,6 +20,7 @@ import { openSharedDialog } from '@/composables/useSharedDialog'
 import { buildUserPermissionContext, hasPermission } from '@/utils/permission'
 import { getDisplayImageUrl } from '@/utils/imageUtils'
 import { getCachedSiteIcon } from '@/utils/siteIconCache'
+import PokeballIcon from '@/components/misc/PokeballIcon.vue'
 import noImage from '@images/no-image.jpeg'
 
 const TransferHistoryDeleteDialog = defineAsyncComponent(
@@ -761,6 +762,11 @@ function getIcon(type: string) {
   else return 'mdi-help-circle'
 }
 
+// 动漫分类使用精灵球图标
+function isAnime(item?: TransferHistory) {
+  return (item?.category || '') === '动漫'
+}
+
 // 计算移动端卡片海报地址，优先使用后端图片代理并兼顾全局缓存设置。
 function getHistoryPosterUrl(item: TransferHistory) {
   const image = item.image
@@ -1421,6 +1427,14 @@ onUnmounted(() => {
       </template>
       <template #item.title="{ item }">
         <div class="transfer-history-title-cell">
+          <span
+            class="transfer-history-type"
+            :class="{ 'is-anime': isAnime(item) }"
+            :title="item?.category || item?.type"
+          >
+            <PokeballIcon v-if="isAnime(item)" />
+            <VIcon v-else :icon="getIcon(item.type || '')" size="14" />
+          </span>
           <span class="transfer-history-episode">
             {{ item.type === '电视剧' ? `${item?.seasons || ''}${item?.episodes || ''}` : item?.title }}
           </span>
@@ -1515,6 +1529,14 @@ ${t('transferHistory.pathTip.dest')}${item?.dest || ''}`"
     >
       <template #item.title="{ item }">
         <div class="transfer-history-title-cell">
+          <span
+            class="transfer-history-type"
+            :class="{ 'is-anime': isAnime(item) }"
+            :title="item?.category || item?.type"
+          >
+            <PokeballIcon v-if="isAnime(item)" />
+            <VIcon v-else :icon="getIcon(item.type || '')" size="14" />
+          </span>
           <span class="transfer-history-title-cell__name" :title="item?.title">{{ item?.title }}</span>
           <span v-if="item.type === '电视剧' && (item?.seasons || item?.episodes)" class="transfer-history-episode">
             {{ item?.seasons }}{{ item?.episodes }}
@@ -1967,8 +1989,30 @@ ${t('transferHistory.pathTip.dest')}${item?.dest || ''}`"
 .transfer-history-title-cell {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 7px;
   min-inline-size: 0;
+}
+
+.transfer-history-type {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  border-radius: 7px;
+  block-size: 24px;
+  inline-size: 24px;
+  background: rgba(var(--v-theme-on-surface), 0.05);
+  color: rgba(var(--v-theme-on-surface), 0.55);
+}
+
+.transfer-history-type.is-anime {
+  background: rgba(var(--v-theme-on-surface), 0.035);
+  color: rgba(var(--v-theme-on-surface), 0.78);
+}
+
+.transfer-history-type .pokeball-icon {
+  block-size: 15px;
+  inline-size: 15px;
 }
 
 .transfer-history-title-cell__name {
