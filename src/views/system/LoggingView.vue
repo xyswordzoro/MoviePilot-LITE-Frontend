@@ -146,6 +146,14 @@ const isDarkTheme = computed(() => theme.global.current.value.dark)
 const isTransparentTheme = computed(() => theme.name.value === 'transparent')
 const normalizedSearchQuery = computed(() => (searchQuery.value ?? '').trim().toLowerCase())
 const isCategoryFiltered = computed(() => selectedCategories.value.length < ALL_LOG_CATEGORIES.length)
+
+// 分类筛选器文案：未筛选显示“全部”，单类显示类别名，多类也显示“全部”避免歧义
+const categoryFilterLabel = computed(() => {
+  if (!isCategoryFiltered.value) return t('logging.categoryAll')
+  const selected = LOG_CATEGORIES.filter(category => isCategorySelected(category.key))
+  if (selected.length === 1) return categoryLabel(selected[0].key)
+  return t('logging.categoryAll')
+})
 const { availableHeight } = useAvailableHeight(96, 320)
 
 const loggingViewStyle = computed(() => (display.mdAndUp.value ? { blockSize: `${availableHeight.value}px` } : {}))
@@ -255,7 +263,7 @@ function getSecondDisplay(secondKey: string) {
 /** 日志日期（用于跨天分组展示）。 */
 function displayLogDay(group: { secondDisplay?: string }) {
   const parts = (group.secondDisplay || '').split(' ')
-  return parts[0] || ''
+  return (parts[0] || '').replaceAll('/', '-')
 }
 
 /** 日志时间，只保留时分秒，日期由顶部日期条展示。 */
@@ -264,21 +272,31 @@ function displayLogTime(group: { secondDisplay?: string }) {
   return parts[1] || group.secondDisplay || '...'
 }
 
-/** 是否需要在当前记录前插入日期分隔条。 */
-function showDayDivider(index: number) {
-  const groups = filteredGroups.value
-  const current = groups[index]
-  if (!current) return false
-  if (current.items.length === 1 && current.items[0].isRestartMark) return false
+/** 展平后的日志行：每行独立显示时间、级别与内容，便于逐行分隔。 */
+type DisplayLogLine = {
+  key: string
+  day: string
+  time: string
+  item: LogEntry
+}
 
-  const currentDay = displayLogDay(current)
-  for (let i = index - 1; i >= 0; i -= 1) {
-    const prev = groups[i]
-    if (prev.items.length === 1 && prev.items[0].isRestartMark) continue
-    return displayLogDay(prev) !== currentDay
+const visibleLogLines = computed<DisplayLogLine[]>(() => {
+  const lines: DisplayLogLine[] = []
+  for (const group of filteredGroups.value) {
+    const day = displayLogDay(group)
+    const time = displayLogTime(group)
+    for (const item of group.items) {
+      lines.push({ key: `${group.id}:${item.id}`, day, time, item })
+    }
   }
+  return lines
+})
 
-  return true
+/** 是否需要在当前行前插入日期分隔条。 */
+function showLineDayDivider(index: number) {
+  const lines = visibleLogLines.value
+  if (index <= 0) return true
+  return lines[index - 1].day !== lines[index].day
 }
 
 /** 从结构化日志正文中提取消息内容。 */
@@ -896,7 +914,6 @@ onUnmounted(() => {
         v-if="display.mdAndUp.value"
         v-model="selectedLevel"
         mandatory
-        divided
         density="compact"
         variant="text"
         selected-class="logging-level-toggle__button--active"
@@ -945,18 +962,21 @@ onUnmounted(() => {
         </template>
       </VSelect>
 
-      <VMenu location="bottom end" :close-on-content-click="false">
+      <span class="logging-toolbar-divider" />
+
+      <VMenu location="bottom start" :close-on-content-click="false">
         <template #activator="{ props: menuProps }">
-          <VBtn
+          <button
             v-bind="menuProps"
-            variant="text"
-            icon
-            class="logging-stream-action logging-category-action"
+            type="button"
+            class="logging-category-pill"
             :class="{ 'is-filtered': isCategoryFiltered }"
             :title="t('logging.categories')"
           >
-            <VIcon icon="mdi-tag-multiple-outline" />
-          </VBtn>
+            <VIcon icon="mdi-tag-multiple-outline" size="14" />
+            <span>{{ t('logging.categoryFilter') }}：{{ categoryFilterLabel }}</span>
+            <VIcon icon="mdi-chevron-down" size="14" />
+          </button>
         </template>
         <VList density="compact" class="logging-category-menu">
           <VListItem
@@ -1016,68 +1036,41 @@ onUnmounted(() => {
       </div>
 
       <div v-else class="logging-list">
-        <template v-for="(group, index) in filteredGroups" :key="group.id">
-          <div v-if="showDayDivider(index)" class="logging-day">{{ displayLogDay(group) }}</div>
+        <template v-for="(line, index) in visibleLogLines" :key="line.key">
+          <div v-if="showLineDayDivider(index)" class="logging-day">{{ line.day }}</div>
 
-          <div class="logging-record">
-            <!-- 重启分隔横幅：标识本次启动之后的日志 -->
-            <div v-if="group.items.length === 1 && group.items[0].isRestartMark" class="logging-restart-divider">
+          <div v-if="line.item.isRestartMark" class="logging-record logging-record--restart">
+            <div class="logging-restart-divider">
               <span class="logging-restart-divider__rule" />
               <VIcon icon="mdi-restart" size="14" />
-              <span class="logging-restart-divider__text">{{ group.items[0].message }}</span>
+              <span class="logging-restart-divider__text">{{ line.item.message }}</span>
               <span class="logging-restart-divider__rule" />
             </div>
+          </div>
 
-            <template v-else>
-              <div class="logging-record-time">{{ displayLogTime(group) }}</div>
+          <div v-else class="logging-record">
+            <div class="logging-record-time">{{ line.time }}</div>
 
             <div
               class="logging-record-panel"
-              :class="[
-                index % 2 === 0 ? 'is-even' : 'is-odd',
-                `is-level-${(group.level || 'plain').toLowerCase()}`,
-              ]"
+              :class="`is-level-${(line.item.level || 'plain').toLowerCase()}`"
             >
               <div
-                class="logging-record-accent"
-                :class="[`level-${(group.level || 'plain').toLowerCase()}`, { 'is-burst': group.items.length > 1 }]"
-              />
+                class="logging-record-line"
+                :class="`level-${(line.item.level || 'plain').toLowerCase()}`"
+                :data-category="line.item.category"
+              >
+                <div class="logging-record-level" :class="`level-${(line.item.level || 'plain').toLowerCase()}`">
+                  {{ line.item.displayLevel.replace(/:$/, '') }}
+                </div>
 
-              <div class="logging-record-lines">
-                <div
-                  v-for="item in group.items"
-                  :key="item.id"
-                  class="logging-record-line"
-                  :class="[
-                    `level-${(item.level || 'plain').toLowerCase()}`,
-                    { 'is-key-event': item.isKeyEvent },
-                  ]"
-                  :data-category="item.category"
-                >
-                  <span class="logging-record-rail" :style="{ backgroundColor: lineRailColor(item) }" aria-hidden="true" />
+                <div v-if="line.item.appName" class="logging-record-app">[{{ line.item.appName }}]</div>
 
-                  <div class="logging-record-level" :class="`level-${(item.level || 'plain').toLowerCase()}`">
-                    {{ item.displayLevel.replace(/:$/, '') }}
-                  </div>
-
-                  <div v-if="item.appName" class="logging-record-app">[{{ item.appName }}]</div>
-
-                  <span class="logging-record-category" :title="categoryLabel(item.category)">
-                    <VIcon
-                      v-if="showsCategoryMarker(item)"
-                      :icon="categoryIcon(item.category)"
-                      :style="{ color: categoryColor(item.category) }"
-                      size="14"
-                    />
-                  </span>
-
-                  <div class="logging-record-body">
-                    {{ item.message }}
-                  </div>
+                <div class="logging-record-body">
+                  {{ line.item.message }}
                 </div>
               </div>
             </div>
-          </template>
           </div>
         </template>
       </div>
@@ -1139,14 +1132,47 @@ onUnmounted(() => {
   color: rgb(var(--v-theme-success));
 }
 
-/* 类别筛选按钮：筛选生效时高亮，避免用户忘记自己只看了一部分日志 */
-.logging-category-action.is-filtered {
+/* 等级与分类之间的竖分隔 */
+.logging-toolbar-divider {
+  flex: 0 0 1px;
+  align-self: center;
+  background: rgba(var(--v-theme-on-surface), 0.1);
+  block-size: 18px;
+  inline-size: 1px;
+}
+
+/* 类别筛选按钮：与等级按钮同为浅灰圆角，筛选生效时高亮 */
+.logging-category-pill {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 6px;
+  border: 0;
+  border-radius: 8px;
+  background: rgba(var(--v-theme-on-surface), 0.045);
+  color: var(--logging-muted);
+  cursor: pointer;
+  font-size: 0.72rem;
+  font-weight: 600;
+  block-size: 1.75rem;
+  padding-inline: 0.625rem;
+  white-space: nowrap;
+}
+
+.logging-category-pill:hover {
+  background: rgba(var(--v-theme-on-surface), 0.085);
+}
+
+.logging-category-pill.is-filtered {
+  background: rgba(var(--v-theme-primary), 0.11);
   color: rgb(var(--v-theme-primary));
 }
 
 .logging-category-menu {
   min-inline-size: 9rem;
+  border: 1px solid rgba(var(--v-theme-on-surface), 0.08);
   background-color: rgb(var(--v-theme-surface)) !important;
+  box-shadow: 0 8px 24px rgba(16, 20, 30, 0.12);
 }
 
 .logging-category-swatch {
@@ -1159,8 +1185,8 @@ onUnmounted(() => {
 }
 
 .logging-search :deep(.v-field) {
-  border-radius: var(--app-field-radius);
-  background: transparent !important;
+  border-radius: 999px;
+  background: rgba(var(--v-theme-on-surface), 0.045) !important;
   box-shadow: none !important;
 }
 
@@ -1170,6 +1196,7 @@ onUnmounted(() => {
 }
 
 .logging-search :deep(.v-field__input) {
+  font-size: 0.72rem;
   padding-inline-start: 0;
 }
 
@@ -1181,23 +1208,24 @@ onUnmounted(() => {
 .logging-level-toggle {
   flex: 0 0 auto;
   overflow: hidden;
-  border: 1px solid rgba(var(--v-theme-on-surface), 0.14);
-  border-radius: var(--app-control-radius);
+  gap: 2px;
+  border: 0;
+  border-radius: 8px;
   background: transparent;
-  block-size: var(--logging-toolbar-control-size);
+  block-size: 1.75rem;
   box-shadow: none !important;
 }
 
 .logging-level-toggle :deep(.logging-level-toggle__button) {
-  border-color: rgba(var(--v-theme-on-surface), 0.1);
-  border-radius: 0;
-  block-size: 100%;
+  border: 0 !important;
+  border-radius: 8px;
+  block-size: 1.75rem;
   color: var(--logging-muted);
-  font-size: 0.75rem;
-  font-weight: 600;
+  font-size: 0.7rem;
+  font-weight: 700;
   letter-spacing: 0;
   min-inline-size: auto;
-  padding-inline: 1.125rem;
+  padding-inline: 0.7rem;
   text-transform: none;
 }
 
@@ -1378,7 +1406,17 @@ onUnmounted(() => {
 .logging-record {
   display: grid;
   align-items: start;
+  border-block-end: 1px solid rgba(var(--v-theme-on-surface), 0.055);
   grid-template-columns: 4.6rem minmax(0, 1fr);
+}
+
+.logging-record--restart {
+  display: block;
+  border-block-end: 0;
+}
+
+.logging-record--restart .logging-restart-divider {
+  grid-column: auto;
 }
 
 /* 重启分隔横幅：跨全宽展示，醒目区分本次启动前后的日志 */
@@ -1422,7 +1460,6 @@ onUnmounted(() => {
   display: flex;
   align-items: stretch;
   border: 0;
-  border-block-end: 1px solid rgba(var(--v-theme-on-surface), 0.04);
   border-radius: 0;
   gap: 0;
   min-inline-size: 0;

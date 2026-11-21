@@ -1606,6 +1606,8 @@ export default {
     lineCount: '显示 {visible}/{total} 行',
     jumpToLatest: '查看最新 ({count})',
     categories: '日志类别',
+    categoryFilter: '分类',
+    categoryAll: '全部',
     categoryDownload: '下载',
     categoryMessage: '消息',
     categoryScrape: '刮削',

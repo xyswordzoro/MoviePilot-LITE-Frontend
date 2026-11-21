@@ -1616,6 +1616,8 @@ export default {
     lineCount: 'Showing {visible}/{total} lines',
     jumpToLatest: 'Jump to latest ({count})',
     categories: 'Log categories',
+    categoryFilter: 'Category',
+    categoryAll: 'All',
     categoryDownload: 'Download',
     categoryMessage: 'Message',
     categoryScrape: 'Scrape',
