@@ -1477,7 +1477,9 @@ ${t('transferHistory.pathTip.dest')}${item?.dest || ''}`"
         </div>
         <div class="transfer-history-card-main">
           <div class="transfer-history-card-head">
-            <span class="transfer-history-card-title" :title="item?.title">{{ item?.title }}</span>
+            <span class="transfer-history-card-title" :title="item?.title">
+              {{ item?.title }}{{ item.type === '电视剧' && (item?.seasons || item?.episodes) ? ` ${item?.seasons}${item?.episodes}` : '' }}
+            </span>
             <span v-if="item?.status" class="transfer-history-card-status is-ok">
               {{ t('transferHistory.status.success') }}
             </span>
@@ -2336,14 +2338,15 @@ ${t('transferHistory.pathTip.dest')}${item?.dest || ''}`"
 }
 
 .transfer-history-card-paths {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
+  display: grid;
+  grid-template-columns: 46px minmax(0, 1fr);
+  gap: 3px 8px;
   min-inline-size: 0;
 }
 
 .transfer-history-card-path {
   display: flex;
+  grid-column: 1 / -1;
   align-items: center;
   gap: 8px;
   min-inline-size: 0;
@@ -2372,7 +2375,8 @@ ${t('transferHistory.pathTip.dest')}${item?.dest || ''}`"
 }
 
 .transfer-history-card-path-arrow {
-  flex: 0 0 46px;
+  grid-column: 1;
+  justify-self: center;
   color: rgba(var(--v-theme-on-surface), 0.35);
   font-size: 11px;
   line-height: 1;
@@ -2380,8 +2384,13 @@ ${t('transferHistory.pathTip.dest')}${item?.dest || ''}`"
 }
 
 .transfer-history-card-err {
+  grid-column: 1 / -1;
   color: rgb(var(--v-theme-error));
   font-size: 10.5px;
+}
+
+.transfer-history-card-head .transfer-history-actions {
+  margin-inline-start: auto;
 }
 
 .transfer-history-mobile-page {
