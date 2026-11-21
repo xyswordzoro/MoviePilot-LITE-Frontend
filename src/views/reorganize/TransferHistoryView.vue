@@ -274,6 +274,16 @@ const groupBy = ref<any>([
   },
 ])
 
+// 桌面端选择模式：开启后表格显示复选框，退出时清空已选
+const selectMode = ref(false)
+
+function toggleSelectMode() {
+  selectMode.value = !selectMode.value
+  if (!selectMode.value) {
+    selected.value = []
+  }
+}
+
 // 每页条数
 const itemsPerPage = ref<number>(ensurePageSize(route.query.itemsPerPage, 50))
 
@@ -1290,6 +1300,57 @@ onUnmounted(() => {
           rounded="pill"
           clearable
         />
+        <VTooltip :text="t('transferHistory.actions.batchSelect')" location="bottom">
+          <template #activator="{ props }">
+            <VBtn
+              v-bind="props"
+              class="transfer-history-tool-btn"
+              :color="selectMode ? 'primary' : undefined"
+              :variant="selectMode ? 'tonal' : 'text'"
+              :icon="selectMode ? 'mdi-checkbox-multiple-marked-outline' : 'mdi-checkbox-multiple-blank-outline'"
+              size="small"
+              @click="toggleSelectMode"
+            />
+          </template>
+        </VTooltip>
+        <VTooltip v-if="selectMode && selected.length > 0" :text="t('transferHistory.actions.batchRedo')" location="bottom">
+          <template #activator="{ props }">
+            <VBtn
+              v-bind="props"
+              class="transfer-history-tool-btn"
+              variant="text"
+              color="success"
+              icon="mdi-redo-variant"
+              size="small"
+              @click="retransferBatch"
+            />
+          </template>
+        </VTooltip>
+        <VTooltip v-if="selectMode && selected.length > 0" :text="t('transferHistory.actions.batchDelete')" location="bottom">
+          <template #activator="{ props }">
+            <VBtn
+              v-bind="props"
+              class="transfer-history-tool-btn"
+              variant="text"
+              color="error"
+              icon="mdi-trash-can-outline"
+              size="small"
+              @click="removeHistoryBatch"
+            />
+          </template>
+        </VTooltip>
+        <VTooltip :text="t('dialog.transferQueue.title')" location="bottom">
+          <template #activator="{ props }">
+            <VBtn
+              v-bind="props"
+              class="transfer-history-tool-btn"
+              variant="text"
+              icon="mdi-timer-sand-paused"
+              size="small"
+              @click="openTransferQueueDialog"
+            />
+          </template>
+        </VTooltip>
         <VBtnGroup variant="outlined" divided rounded class="transfer-history-view-toggle">
           <VTooltip :text="t('transferHistory.listMode')" location="bottom">
             <template #activator="{ props }">
@@ -1330,7 +1391,7 @@ onUnmounted(() => {
       density="compact"
       return-object
       fixed-header
-      show-select
+      :show-select="selectMode"
       :loading-text="t('transferHistory.loading')"
       hover
       :style="{ height: `${availableHeight}px` }"
@@ -1447,7 +1508,7 @@ ${t('transferHistory.pathTip.dest')}${item?.dest || ''}`"
       density="compact"
       return-object
       fixed-header
-      show-select
+      :show-select="selectMode"
       :loading-text="t('transferHistory.loading')"
       hover
       :style="{ height: `${availableHeight}px` }"
@@ -1757,37 +1818,6 @@ ${t('transferHistory.pathTip.dest')}${item?.dest || ''}`"
       <span>{{ t('transferHistory.noData') }}</span>
     </div>
   </section>
-
-  <!-- 非 app 模式下的 FAB 按钮 -->
-  <Teleport to="body" v-if="!appMode && route.path === '/history'">
-    <div v-if="isRefreshed && canManage" class="compact-fab-stack compact-fab-stack--history">
-      <VFab
-        v-if="selected.length > 0"
-        icon="mdi-trash-can-outline"
-        color="warning"
-        variant="tonal"
-        appear
-        class="compact-fab compact-fab--secondary"
-        @click="removeHistoryBatch"
-      />
-      <VFab
-        v-if="selected.length > 0"
-        icon="mdi-redo-variant"
-        color="success"
-        variant="tonal"
-        appear
-        class="compact-fab compact-fab--secondary"
-        @click="retransferBatch"
-      />
-      <VFab
-        icon="mdi-timer-sand-paused"
-        color="primary"
-        appear
-        class="compact-fab compact-fab--primary"
-        @click="openTransferQueueDialog"
-      />
-    </div>
-  </Teleport>
 </template>
 
 <style lang="scss">
@@ -1877,6 +1907,12 @@ ${t('transferHistory.pathTip.dest')}${item?.dest || ''}`"
   block-size: 36px;
 }
 
+.transfer-history-tool-btn {
+  flex: 0 0 auto;
+  block-size: 36px;
+  inline-size: 36px;
+}
+
 .transfer-history-view-toggle .v-btn {
   inline-size: 40px;
   min-inline-size: 40px;
@@ -1920,8 +1956,7 @@ ${t('transferHistory.pathTip.dest')}${item?.dest || ''}`"
 
 .transfer-history-table thead th:first-child,
 .transfer-history-table tbody td:first-child {
-  inline-size: 44px;
-  padding-inline: 14px 0 !important;
+  padding-inline-start: 16px !important;
 }
 
 .transfer-history-table thead th:last-child,
