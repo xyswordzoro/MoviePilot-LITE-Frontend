@@ -282,8 +282,10 @@ type DisplayLogLine = {
 
 const visibleLogLines = computed<DisplayLogLine[]>(() => {
   const lines: DisplayLogLine[] = []
+  let lastDay = ''
   for (const group of filteredGroups.value) {
-    const day = displayLogDay(group)
+    const day = displayLogDay(group) || lastDay
+    if (day) lastDay = day
     const time = displayLogTime(group)
     for (const item of group.items) {
       lines.push({ key: `${group.id}:${item.id}`, day, time, item })
@@ -292,11 +294,17 @@ const visibleLogLines = computed<DisplayLogLine[]>(() => {
   return lines
 })
 
-/** 是否需要在当前行前插入日期分隔条。 */
+/** 是否需要在当前行前插入日期分隔条：只在跨天时出现，忽略无日期的重启标记。 */
 function showLineDayDivider(index: number) {
   const lines = visibleLogLines.value
-  if (index <= 0) return true
-  return lines[index - 1].day !== lines[index].day
+  const currentDay = lines[index]?.day
+  if (!currentDay) return false
+  for (let i = index - 1; i >= 0; i -= 1) {
+    const prevDay = lines[i].day
+    if (!prevDay) continue
+    return prevDay !== currentDay
+  }
+  return true
 }
 
 /** 从结构化日志正文中提取消息内容。 */
