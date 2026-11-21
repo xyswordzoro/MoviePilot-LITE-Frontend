@@ -4,12 +4,20 @@ import type { Subscribe } from '@/api/types'
 import { useGlobalSettingsStore } from '@/stores'
 import { getDisplayImageUrl } from '@/utils/imageUtils'
 import { useThemeCustomizer } from '@/composables/useThemeCustomizer'
+import { useTheme } from 'vuetify'
 
 // 全局设置（读取图片缓存开关）
 const globalSettingsStore = useGlobalSettingsStore()
 
 // 侧栏背景图来源与大小跟随主题定制器设置
 const { settings: themeCustomizerSettings } = useThemeCustomizer()
+
+// 深色主题下海报透明度按 0.85 系数弱化，避免背景过亮
+const { current: currentTheme } = useTheme()
+const posterOpacityStyle = computed(() => {
+  const factor = currentTheme.value.dark ? 0.85 : 1
+  return `calc(var(--sidebar-poster-opacity, 0.3) * ${factor})`
+})
 
 interface TodayUpdateItem {
   id: number
@@ -140,7 +148,7 @@ onBeforeUnmount(() => {
       <span
         :key="activeBackdropUrl"
         class="sidebar-today-backdrop__poster"
-        :style="{ backgroundImage: `url('${activeBackdropUrl}')` }"
+        :style="{ backgroundImage: `url('${activeBackdropUrl}')`, opacity: posterOpacityStyle }"
       />
     </Transition>
   </div>
@@ -203,9 +211,5 @@ onBeforeUnmount(() => {
   );
   content: '';
   inset: 0;
-}
-
-:global(.v-theme--dark) .sidebar-today-backdrop__poster {
-  opacity: calc(var(--sidebar-poster-opacity, 0.3) * 0.85);
 }
 </style>
