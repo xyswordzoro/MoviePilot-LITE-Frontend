@@ -1360,17 +1360,10 @@ onUnmounted(() => {
       </template>
       <template #item.title="{ item }">
         <div class="transfer-history-title-cell">
-          <span class="transfer-history-type">
-            <VIcon :icon="getIcon(item.type || '')" size="15" />
+          <span class="transfer-history-episode">
+            {{ item.type === '电视剧' ? `${item?.seasons || ''}${item?.episodes || ''}` : item?.title }}
           </span>
-          <div class="transfer-history-title-cell__body">
-            <div class="transfer-history-title-cell__main">
-              <span class="transfer-history-title-cell__name">
-                {{ item.type === '电视剧' ? `${item?.seasons || ''}${item?.episodes || ''}` : item?.title }}
-              </span>
-            </div>
-            <span class="transfer-history-title-cell__meta">{{ item?.category || item?.type }}</span>
-          </div>
+          <span class="transfer-history-title-cell__meta">{{ item?.category || item?.type }}</span>
         </div>
       </template>
       <template #item.src="{ item }">
@@ -1461,18 +1454,10 @@ ${t('transferHistory.pathTip.dest')}${item?.dest || ''}`"
     >
       <template #item.title="{ item }">
         <div class="transfer-history-title-cell">
-          <span class="transfer-history-type">
-            <VIcon :icon="getIcon(item.type || '')" size="15" />
+          <span class="transfer-history-title-cell__name" :title="item?.title">{{ item?.title }}</span>
+          <span v-if="item.type === '电视剧' && (item?.seasons || item?.episodes)" class="transfer-history-episode">
+            {{ item?.seasons }}{{ item?.episodes }}
           </span>
-          <div class="transfer-history-title-cell__body">
-            <div class="transfer-history-title-cell__main">
-              <span class="transfer-history-title-cell__name" :title="item?.title">{{ item?.title }}</span>
-              <span v-if="item.type === '电视剧' && (item?.seasons || item?.episodes)" class="transfer-history-episode">
-                {{ item?.seasons }}{{ item?.episodes }}
-              </span>
-            </div>
-            <span class="transfer-history-title-cell__meta">{{ item?.category || item?.type }}</span>
-          </div>
         </div>
       </template>
       <template #item.src="{ item }">
@@ -1919,7 +1904,7 @@ ${t('transferHistory.pathTip.dest')}${item?.dest || ''}`"
 }
 
 .transfer-history-table tbody td {
-  block-size: 52px;
+  block-size: 48px;
   padding: 4px 10px !important;
   border-block-end: 1px solid rgba(var(--v-theme-on-surface), 0.055) !important;
   vertical-align: middle;
@@ -1945,32 +1930,6 @@ ${t('transferHistory.pathTip.dest')}${item?.dest || ''}`"
 }
 
 .transfer-history-title-cell {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  min-inline-size: 0;
-}
-
-.transfer-history-type {
-  display: inline-flex;
-  flex: 0 0 auto;
-  align-items: center;
-  justify-content: center;
-  border-radius: 9px;
-  block-size: 30px;
-  inline-size: 30px;
-  background: rgba(var(--v-theme-on-surface), 0.045);
-  color: rgba(var(--v-theme-on-surface), 0.46);
-}
-
-.transfer-history-title-cell__body {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-inline-size: 0;
-}
-
-.transfer-history-title-cell__main {
   display: flex;
   align-items: center;
   gap: 6px;
@@ -2001,11 +1960,11 @@ ${t('transferHistory.pathTip.dest')}${item?.dest || ''}`"
 
 .transfer-history-title-cell__meta {
   overflow: hidden;
+  flex: 0 0 auto;
   color: rgba(var(--v-theme-on-surface), 0.38);
-  font-size: 10px;
+  font-size: 10.5px;
   font-weight: 500;
   line-height: 1.3;
-  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
