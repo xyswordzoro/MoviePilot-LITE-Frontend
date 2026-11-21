@@ -3560,6 +3560,8 @@ export default {
     transferQueue: '转移队列',
     groupMode: '分组模式',
     listMode: '列表模式',
+    cardMode: '卡片模式',
+    tableMode: '表格模式',
     deleteConfirm: '确认删除 {title} {seasons}{episodes} ?',
     deleteConfirmBatch: '确认删除 {count} 条记录 ?',
     deleteFailed: '删除失败：{message}',

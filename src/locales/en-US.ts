@@ -3613,6 +3613,8 @@ export default {
     transferQueue: 'Transfer Queue',
     groupMode: 'Group Mode',
     listMode: 'List Mode',
+    cardMode: 'Card View',
+    tableMode: 'Table View',
     deleteConfirm: 'Confirm delete {title} {seasons}{episodes}?',
     deleteConfirmBatch: 'Confirm delete {count} records?',
     deleteFailed: 'Failed to delete: {message}',

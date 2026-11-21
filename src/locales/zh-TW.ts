@@ -3557,6 +3557,8 @@ export default {
     transferQueue: '轉移隊列',
     groupMode: '分組模式',
     listMode: '列表模式',
+    cardMode: '卡片模式',
+    tableMode: '表格模式',
     deleteConfirm: '確認刪除 {title} {seasons}{episodes}?',
     deleteConfirmBatch: '確認刪除 {count} 條記錄?',
     deleteFailed: '刪除失敗：{message}',

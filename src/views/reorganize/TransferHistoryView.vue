@@ -160,60 +160,6 @@ const headers = [
   },
 ]
 
-// 分组表头
-const groupHeaders = [
-  {
-    title: t('transferHistory.seasonEpisode'),
-    key: 'title',
-    sortable: true,
-    sortRaw: sortByTitle,
-    width: 206,
-  },
-  {
-    title: t('transferHistory.pathColumn'),
-    key: 'src',
-    sortable: true,
-  },
-  {
-    title: t('transferHistory.siteColumn'),
-    key: 'site',
-    sortable: true,
-    width: 112,
-  },
-  {
-    title: t('transferHistory.modeColumn'),
-    key: 'mode',
-    sortable: true,
-    width: 66,
-  },
-  {
-    title: t('transferHistory.sizeColumn'),
-    key: 'size',
-    sortable: true,
-    sortRaw: sortBySourceSize,
-    width: 92,
-    align: 'end' as const,
-  },
-  {
-    title: t('transferHistory.dateColumn'),
-    key: 'date',
-    sortable: true,
-    width: 88,
-  },
-  {
-    title: t('transferHistory.statusColumn'),
-    key: 'status',
-    sortable: true,
-    width: 74,
-  },
-  {
-    title: '',
-    key: 'actions',
-    sortable: false,
-    width: 44,
-  },
-]
-
 const pageRange = [
   { title: '25', value: 25 },
   { title: '50', value: 50 },
@@ -265,15 +211,8 @@ const loading = ref(false)
 // 总条数
 const totalItems = ref(0)
 
-// 是否要分组
-const group = ref<boolean>(route.query.grouped === 'true')
-
-// 分组条件
-const groupBy = ref<any>([
-  {
-    key: 'title',
-  },
-])
+// 是否使用表格视图；默认为卡片视图
+const viewMode = ref<'cards' | 'table'>(route.query.grouped === 'true' ? 'table' : 'cards')
 
 // 桌面端选择模式：开启后表格显示复选框，退出时清空已选
 const selectMode = ref(false)
@@ -283,6 +222,27 @@ function toggleSelectMode() {
   if (!selectMode.value) {
     selected.value = []
   }
+}
+
+// 卡片视图选择
+function isSelectedItem(item: TransferHistory) {
+  return selected.value.some(sel => sel.id === item.id)
+}
+
+function toggleItemSelection(item: TransferHistory) {
+  if (isSelectedItem(item)) {
+    selected.value = selected.value.filter(sel => sel.id !== item.id)
+  } else {
+    selected.value = [...selected.value, item]
+  }
+}
+
+const allCardsSelected = computed(
+  () => dataList.value.length > 0 && dataList.value.every(item => isSelectedItem(item)),
+)
+
+function toggleSelectAllCards() {
+  selected.value = allCardsSelected.value ? [] : [...dataList.value]
 }
 
 // 每页条数
@@ -526,9 +486,9 @@ watch([() => search.value, () => isComposing.value], () => {
   debouncedReloadSearchPage()
 })
 
-// 分组模式变化时同步到地址栏，方便返回页面时恢复用户选择。
+// 视图模式变化时同步到地址栏，方便返回页面时恢复用户选择。
 watch(
-  () => group.value,
+  () => viewMode.value,
   () => {
     if (syncingRouteQuery || !isDesktop.value) return
 
@@ -723,7 +683,7 @@ async function syncStateFromRouteQuery() {
     search.value = getRouteQueryString(route.query.search)
     itemsPerPage.value = ensurePageSize(route.query.itemsPerPage, 50)
     currentPage.value = Math.max(1, ensureNumber(route.query.currentPage, 1))
-    group.value = route.query.grouped === 'true'
+    viewMode.value = route.query.grouped === 'true' ? 'table' : 'cards'
   } finally {
     await nextTick()
     syncingRouteQuery = false
@@ -954,7 +914,7 @@ function createHistoryUrl(resetPage = false, page = resetPage ? 1 : currentPage.
   if (page) {
     query.currentPage = String(page)
   }
-  if (group.value) {
+  if (viewMode.value === 'table') {
     query.grouped = 'true'
   }
 
@@ -1156,24 +1116,6 @@ function deselectAllMobileHistory() {
   updateHistorySelection(mobileDataList.value, false)
 }
 
-// 按标题分组后的选中数量统计，键为标题，值为对应分组的选中数
-const selectedCountsGroupedByTitle = computed(() => {
-  return selected.value.reduce(
-    (acc, item) => {
-      const title = item.title || ''
-      acc[title] = (acc[title] || 0) + 1
-      return acc
-    },
-    {} as Record<string, number>,
-  )
-})
-
-// 控制分组内所有子项的选中状态
-const toggleGroupSelection = (checked: boolean | null, items: readonly any[]) => {
-  const values = items.map(item => item.value)
-  updateHistorySelection(values, checked)
-}
-
 const historyDynamicIcon = computed(() => 'mdi-timer-sand-paused')
 const historyDynamicMenuItems = computed(() => {
   if (!appMode.value) return undefined
@@ -1357,163 +1299,53 @@ onUnmounted(() => {
             />
           </template>
         </VTooltip>
+        <VTooltip
+          v-if="selectMode && viewMode === 'cards'"
+          :text="allCardsSelected ? t('transferHistory.actions.deselectAll') : t('transferHistory.actions.selectAll')"
+          location="bottom"
+        >
+          <template #activator="{ props }">
+            <VBtn
+              v-bind="props"
+              class="transfer-history-tool-btn"
+              variant="text"
+              :icon="allCardsSelected ? 'mdi-select-off' : 'mdi-select-all'"
+              size="small"
+              @click="toggleSelectAllCards"
+            />
+          </template>
+        </VTooltip>
         <VBtnGroup variant="outlined" divided rounded class="transfer-history-view-toggle">
-          <VTooltip :text="t('transferHistory.listMode')" location="bottom">
+          <VTooltip :text="t('transferHistory.cardMode')" location="bottom">
             <template #activator="{ props }">
               <VBtn
                 v-bind="props"
-                :color="group ? undefined : 'primary'"
-                :variant="group ? 'text' : 'tonal'"
-                icon="mdi-format-list-bulleted"
+                :color="viewMode === 'cards' ? 'primary' : undefined"
+                :variant="viewMode === 'cards' ? 'tonal' : 'text'"
+                icon="mdi-view-sequential-outline"
                 size="small"
-                @click="group = false"
+                @click="viewMode = 'cards'"
               />
             </template>
           </VTooltip>
-          <VTooltip :text="t('transferHistory.groupMode')" location="bottom">
+          <VTooltip :text="t('transferHistory.tableMode')" location="bottom">
             <template #activator="{ props }">
               <VBtn
                 v-bind="props"
-                :color="group ? 'primary' : undefined"
-                :variant="group ? 'tonal' : 'text'"
-                icon="mdi-format-list-group"
+                :color="viewMode === 'table' ? 'primary' : undefined"
+                :variant="viewMode === 'table' ? 'tonal' : 'text'"
+                icon="mdi-table"
                 size="small"
-                @click="group = true"
+                @click="viewMode = 'table'"
               />
             </template>
           </VTooltip>
         </VBtnGroup>
       </div>
     </div>
-    <!-- 分组模式 -->
+    <!-- 表格模式 -->
     <VDataTableVirtual
-      v-if="group"
-      v-model="selected"
-      :groupBy="groupBy"
-      :headers="groupHeaders"
-      :items="dataList"
-      :loading="loading"
-      class="transfer-history-table"
-      density="compact"
-      return-object
-      fixed-header
-      :show-select="selectMode"
-      :loading-text="t('transferHistory.loading')"
-      hover
-      :style="{ height: `${availableHeight}px` }"
-    >
-      <template #header.data-table-group>
-        <span>{{ t('transferHistory.titleColumn') }}</span>
-      </template>
-      <template v-slot:group-header="{ item, columns, toggleGroup, isGroupOpen }">
-        <tr>
-          <td :colspan="columns.length">
-            <div class="d-flex align-center gap-2">
-              <VBtn
-                :icon="isGroupOpen(item) ? '$expand' : '$next'"
-                size="small"
-                variant="text"
-                @click="toggleGroup(item)"
-              />
-              <VCheckbox
-                :model-value="selectedCountsGroupedByTitle[item.value] == item.items.length"
-                :indeterminate="selectedCountsGroupedByTitle[item.value] < item.items.length"
-                @update:modelValue="checked => toggleGroupSelection(checked, item.items)"
-              />
-              {{ item.value }}
-            </div>
-          </td>
-        </tr>
-      </template>
-      <template #item.title="{ item }">
-        <div class="transfer-history-title-cell">
-          <span
-            class="transfer-history-type"
-            :class="{ 'is-anime': isAnime(item) }"
-            :title="item?.category || item?.type"
-          >
-            <PokeballIcon v-if="isAnime(item)" />
-            <VIcon v-else :icon="getIcon(item.type || '')" size="14" />
-          </span>
-          <span class="transfer-history-episode">
-            {{ item.type === '电视剧' ? `${item?.seasons || ''}${item?.episodes || ''}` : item?.title }}
-          </span>
-          <span class="transfer-history-title-cell__meta">{{ item?.category || item?.type }}</span>
-        </div>
-      </template>
-      <template #item.src="{ item }">
-        <span
-          class="transfer-history-file"
-          :title="`${t('transferHistory.pathTip.src')}${item?.src || ''}
-${t('transferHistory.pathTip.dest')}${item?.dest || ''}`"
-        >
-          {{ getDestName(item) }}
-        </span>
-      </template>
-      <template #item.site="{ item }">
-        <div class="transfer-history-site" :title="item?.site || ''">
-          <img
-            v-if="siteIcons[item?.site || '']"
-            class="transfer-history-site__icon"
-            :src="siteIcons[item?.site || '']"
-            :alt="item?.site || ''"
-          />
-          <span v-else class="transfer-history-site__chip">{{ (item?.site || '?').slice(0, 1) }}</span>
-          <span class="transfer-history-site__name">{{ item?.site || t('common.unknown') }}</span>
-        </div>
-      </template>
-      <template #item.mode="{ item }">
-        <span class="transfer-history-mode">
-          {{ TransferDict[item?.mode ?? ''] || t('common.unknown') }}
-        </span>
-      </template>
-      <template #item.status="{ item }">
-        <span v-if="item?.status" class="transfer-history-status transfer-history-status--success">
-          <i></i>{{ t('transferHistory.status.success') }}
-        </span>
-        <VTooltip v-else :text="item?.errmsg">
-          <template #activator="{ props }">
-            <span v-bind="props" class="transfer-history-status transfer-history-status--failed">
-              <i></i>{{ t('transferHistory.status.failed') }}
-            </span>
-          </template>
-        </VTooltip>
-      </template>
-      <template #item.size="{ item }">
-        <span class="transfer-history-size">{{ formatFileSize(item?.src_fileitem?.size || 0) }}</span>
-      </template>
-      <template #item.date="{ item }">
-        <span class="transfer-history-date">
-          <span>{{ splitDateTime(item?.date).date }}</span>
-          <small>{{ splitDateTime(item?.date).time }}</small>
-        </span>
-      </template>
-      <template #item.actions="{ item }">
-        <IconBtn size="small" class="transfer-history-actions">
-          <VIcon icon="mdi-dots-vertical" size="18" />
-          <VMenu activator="parent" close-on-content-click>
-            <VList>
-              <VListItem
-                v-for="(menu, i) in getDropdownItems(item)"
-                :key="i"
-                :base-color="menu.props.color"
-                :disabled="menu.props.disabled"
-                @click="menu.props.click()"
-              >
-                <template #prepend>
-                  <VIcon :icon="menu.props.prependIcon" />
-                </template>
-                <VListItemTitle v-text="menu.title" />
-              </VListItem>
-            </VList>
-          </VMenu>
-        </IconBtn>
-      </template>
-      <template #no-data> {{ t('transferHistory.noData') }} </template>
-    </VDataTableVirtual>
-    <!-- 列表模式 -->
-    <VDataTableVirtual
-      v-else
+      v-if="viewMode === 'table'"
       v-model="selected"
       :headers="headers"
       :items="dataList"
@@ -1613,6 +1445,115 @@ ${t('transferHistory.pathTip.dest')}${item?.dest || ''}`"
       </template>
       <template #no-data> {{ t('transferHistory.noData') }} </template>
     </VDataTableVirtual>
+    <!-- 卡片模式 -->
+    <div
+      v-else
+      class="transfer-history-cards"
+      :style="{ height: `${availableHeight}px` }"
+    >
+      <VProgressCircular
+        v-if="loading"
+        class="transfer-history-cards-loading"
+        indeterminate
+        color="primary"
+        size="32"
+      />
+      <div
+        v-for="item in dataList"
+        :key="item.id"
+        class="transfer-history-card-item"
+        :class="{ 'is-selected': isSelectedItem(item) }"
+        @click="selectMode && toggleItemSelection(item)"
+      >
+        <div class="transfer-history-card-poster">
+          <img :src="getHistoryPosterUrl(item)" :alt="item?.title" loading="lazy" />
+          <VCheckboxBtn
+            v-if="selectMode"
+            class="transfer-history-card-check"
+            :model-value="isSelectedItem(item)"
+            @click.stop="toggleItemSelection(item)"
+            @update:model-value="toggleItemSelection(item)"
+          />
+        </div>
+        <div class="transfer-history-card-main">
+          <div class="transfer-history-card-head">
+            <span class="transfer-history-card-title" :title="item?.title">{{ item?.title }}</span>
+            <span v-if="item?.status" class="transfer-history-card-status is-ok">
+              {{ t('transferHistory.status.success') }}
+            </span>
+            <VTooltip v-else :text="item?.errmsg">
+              <template #activator="{ props }">
+                <span v-bind="props" class="transfer-history-card-status is-fail">
+                  {{ t('transferHistory.status.failed') }}
+                </span>
+              </template>
+            </VTooltip>
+            <IconBtn size="small" class="transfer-history-actions" @click.stop>
+              <VIcon icon="mdi-dots-vertical" size="18" />
+              <VMenu activator="parent" close-on-content-click>
+                <VList>
+                  <VListItem
+                    v-for="(menu, i) in getDropdownItems(item)"
+                    :key="i"
+                    :base-color="menu.props.color"
+                    :disabled="menu.props.disabled"
+                    @click="menu.props.click()"
+                  >
+                    <template #prepend>
+                      <VIcon :icon="menu.props.prependIcon" />
+                    </template>
+                    <VListItemTitle v-text="menu.title" />
+                  </VListItem>
+                </VList>
+              </VMenu>
+            </IconBtn>
+          </div>
+          <div class="transfer-history-card-meta">
+            <span>{{ item?.category || item?.type }}<template v-if="item?.year"> · {{ item?.year }}</template></span>
+            <span class="transfer-history-card-dot">·</span>
+            <span class="transfer-history-card-site" :title="item?.site || ''">
+              <img
+                v-if="siteIcons[item?.site || '']"
+                class="transfer-history-card-site-icon"
+                :src="siteIcons[item?.site || '']"
+                :alt="item?.site || ''"
+              />
+              <i v-else class="transfer-history-card-site-chip">{{ (item?.site || '?').slice(0, 1) }}</i>
+              <span>{{ item?.site || t('common.unknown') }}</span>
+            </span>
+            <span class="transfer-history-card-dot">·</span>
+            <span class="transfer-history-card-mode">
+              {{ TransferDict[item?.mode ?? ''] || t('common.unknown') }}
+            </span>
+            <span class="transfer-history-card-dot">·</span>
+            <span class="transfer-history-card-size">{{ formatFileSize(item?.src_fileitem?.size || 0) }}</span>
+            <span class="transfer-history-card-dot">·</span>
+            <span class="transfer-history-card-time">{{ item?.date }}</span>
+          </div>
+          <div
+            class="transfer-history-card-paths"
+            :title="`${t('transferHistory.pathTip.src')}${item?.src || ''}
+${t('transferHistory.pathTip.dest')}${item?.dest || ''}`"
+          >
+            <div class="transfer-history-card-path">
+              <span class="transfer-history-card-storage">{{ storageDict[item?.src_storage || ''] }}</span>
+              <span class="transfer-history-card-path-text">{{ item?.src }}</span>
+            </div>
+            <div class="transfer-history-card-path-arrow">↓</div>
+            <div class="transfer-history-card-path">
+              <span class="transfer-history-card-storage">{{ storageDict[item?.dest_storage || ''] }}</span>
+              <span class="transfer-history-card-path-text">{{ item?.dest }}</span>
+            </div>
+            <div v-if="!item?.status && item?.errmsg" class="transfer-history-card-err">
+              {{ item?.errmsg }}
+            </div>
+          </div>
+        </div>
+      </div>
+      <div v-if="dataList.length === 0 && isRefreshed && !loading" class="transfer-history-cards-empty">
+        {{ t('transferHistory.noData') }}
+      </div>
+    </div>
     <VDivider />
     <div class="transfer-history-footer flex items-center justify-between">
       <div class="transfer-history-pagination__size w-auto">
@@ -2206,6 +2147,241 @@ ${t('transferHistory.pathTip.dest')}${item?.dest || ''}`"
   block-size: 30px;
   inline-size: 30px;
   font-size: 11px;
+}
+
+/* 卡片视图 */
+.transfer-history-cards {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 16px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+
+.transfer-history-cards-loading {
+  position: absolute;
+  inset-block-start: 14px;
+  inset-inline-start: 50%;
+  transform: translateX(-50%);
+  z-index: 1;
+}
+
+.transfer-history-cards-empty {
+  padding-block: 48px;
+  color: rgba(var(--v-theme-on-surface), 0.4);
+  text-align: center;
+}
+
+.transfer-history-card-item {
+  display: flex;
+  gap: 12px;
+  border: 1px solid rgba(var(--v-theme-on-surface), 0.08);
+  border-radius: 12px;
+  background: rgba(var(--v-theme-surface), var(--app-card-surface-opacity, 1));
+  padding: 12px 14px;
+  cursor: default;
+  transition:
+    border-color 0.15s ease,
+    background-color 0.15s ease;
+}
+
+.transfer-history-card-item.is-selected {
+  border-color: rgba(var(--v-theme-primary), 0.4);
+  background: rgba(var(--v-theme-primary), 0.05);
+}
+
+.transfer-history-card-poster {
+  position: relative;
+  flex: 0 0 auto;
+  border-radius: 8px;
+  overflow: hidden;
+  background: rgba(var(--v-theme-on-surface), 0.05);
+  block-size: 82px;
+  inline-size: 56px;
+}
+
+.transfer-history-card-poster img {
+  display: block;
+  block-size: 100%;
+  inline-size: 100%;
+  object-fit: cover;
+}
+
+.transfer-history-card-check {
+  position: absolute;
+  inset-block-start: 4px;
+  inset-inline-start: 4px;
+  z-index: 1;
+  border-radius: 6px;
+  background: rgba(var(--v-theme-surface), 0.85);
+  padding-inline: 3px;
+}
+
+.transfer-history-card-main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 7px;
+  min-inline-size: 0;
+}
+
+.transfer-history-card-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-inline-size: 0;
+}
+
+.transfer-history-card-title {
+  overflow: hidden;
+  min-inline-size: 0;
+  color: rgba(var(--v-theme-on-surface), 0.92);
+  font-size: 13.5px;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.transfer-history-card-status {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  padding: 2px 10px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.transfer-history-card-status.is-ok {
+  background: rgba(var(--v-theme-success), 0.12);
+  color: rgb(var(--v-theme-success));
+}
+
+.transfer-history-card-status.is-fail {
+  background: rgba(var(--v-theme-error), 0.1);
+  color: rgb(var(--v-theme-error));
+  cursor: help;
+}
+
+.transfer-history-card-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  overflow: hidden;
+  min-inline-size: 0;
+  color: rgba(var(--v-theme-on-surface), 0.5);
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+
+.transfer-history-card-dot {
+  color: rgba(var(--v-theme-on-surface), 0.25);
+}
+
+.transfer-history-card-site {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  overflow: hidden;
+  min-inline-size: 0;
+}
+
+.transfer-history-card-site-icon {
+  flex: 0 0 auto;
+  border-radius: 4px;
+  block-size: 15px;
+  inline-size: 15px;
+  object-fit: contain;
+}
+
+.transfer-history-card-site-chip {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  border-radius: 4px;
+  background: rgba(var(--v-theme-on-surface), 0.07);
+  color: rgba(var(--v-theme-on-surface), 0.56);
+  font-size: 9px;
+  font-weight: 800;
+  font-style: normal;
+  block-size: 15px;
+  inline-size: 15px;
+}
+
+.transfer-history-card-mode {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  padding: 1px 10px;
+  border: 1.5px solid rgba(var(--v-theme-primary), 0.42);
+  border-radius: 999px;
+  color: rgb(var(--v-theme-primary));
+  font-size: 10.5px;
+  font-weight: 700;
+}
+
+.transfer-history-card-size {
+  flex: 0 0 auto;
+  color: rgba(var(--v-theme-on-surface), 0.72);
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+.transfer-history-card-time {
+  flex: 0 0 auto;
+  font-variant-numeric: tabular-nums;
+}
+
+.transfer-history-card-paths {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-inline-size: 0;
+}
+
+.transfer-history-card-path {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-inline-size: 0;
+  color: rgba(var(--v-theme-on-surface), 0.5);
+  font-size: 10.5px;
+}
+
+.transfer-history-card-storage {
+  display: inline-flex;
+  flex: 0 0 46px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 6px;
+  background: rgba(var(--v-theme-on-surface), 0.055);
+  color: rgba(var(--v-theme-on-surface), 0.55);
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1.5;
+}
+
+.transfer-history-card-path-text {
+  overflow: hidden;
+  min-inline-size: 0;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.transfer-history-card-path-arrow {
+  flex: 0 0 46px;
+  color: rgba(var(--v-theme-on-surface), 0.35);
+  font-size: 11px;
+  line-height: 1;
+  text-align: center;
+}
+
+.transfer-history-card-err {
+  color: rgb(var(--v-theme-error));
+  font-size: 10.5px;
 }
 
 .transfer-history-mobile-page {
