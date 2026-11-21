@@ -46,7 +46,7 @@ function allLoggingDownloadUrl() {
     v-if="visible"
     v-model="visible"
     :scrollable="display.mdAndUp.value"
-    max-width="80rem"
+    max-width="66rem"
     :fullscreen="!display.mdAndUp.value"
   >
     <VCard class="logging-dialog-card">

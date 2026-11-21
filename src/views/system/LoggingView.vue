@@ -252,6 +252,35 @@ function getSecondDisplay(secondKey: string) {
   return secondKey ? secondKey.replaceAll('-', '/') : ''
 }
 
+/** 日志日期（用于跨天分组展示）。 */
+function displayLogDay(group: { secondDisplay?: string }) {
+  const parts = (group.secondDisplay || '').split(' ')
+  return parts[0] || ''
+}
+
+/** 日志时间，只保留时分秒，日期由顶部日期条展示。 */
+function displayLogTime(group: { secondDisplay?: string }) {
+  const parts = (group.secondDisplay || '').split(' ')
+  return parts[1] || group.secondDisplay || '...'
+}
+
+/** 是否需要在当前记录前插入日期分隔条。 */
+function showDayDivider(index: number) {
+  const groups = filteredGroups.value
+  const current = groups[index]
+  if (!current) return false
+  if (current.items.length === 1 && current.items[0].isRestartMark) return false
+
+  const currentDay = displayLogDay(current)
+  for (let i = index - 1; i >= 0; i -= 1) {
+    const prev = groups[i]
+    if (prev.items.length === 1 && prev.items[0].isRestartMark) continue
+    return displayLogDay(prev) !== currentDay
+  }
+
+  return true
+}
+
 /** 从结构化日志正文中提取消息内容。 */
 function extractMessage(text: string) {
   return (
@@ -965,17 +994,6 @@ onUnmounted(() => {
         prepend-inner-icon="mdi-magnify"
         :placeholder="t('logging.searchPlaceholder')"
       />
-
-      <VBtn
-        variant="text"
-        icon
-        class="logging-stream-action"
-        :class="{ 'is-live': !isStreamPaused }"
-        :title="isStreamPaused ? t('logging.resumeStream') : t('logging.pauseStream')"
-        @click="toggleStreamState"
-      >
-        <VIcon :icon="isStreamPaused ? 'mdi-play' : 'mdi-pause'" />
-      </VBtn>
     </div>
 
     <div
@@ -998,17 +1016,20 @@ onUnmounted(() => {
       </div>
 
       <div v-else class="logging-list">
-        <div v-for="(group, index) in filteredGroups" :key="group.id" class="logging-record">
-          <!-- 重启分隔横幅：标识本次启动之后的日志 -->
-          <div v-if="group.items.length === 1 && group.items[0].isRestartMark" class="logging-restart-divider">
-            <span class="logging-restart-divider__rule" />
-            <VIcon icon="mdi-restart" size="14" />
-            <span class="logging-restart-divider__text">{{ group.items[0].message }}</span>
-            <span class="logging-restart-divider__rule" />
-          </div>
+        <template v-for="(group, index) in filteredGroups" :key="group.id">
+          <div v-if="showDayDivider(index)" class="logging-day">{{ displayLogDay(group) }}</div>
 
-          <template v-else>
-            <div class="logging-record-time">{{ group.secondDisplay || '...' }}</div>
+          <div class="logging-record">
+            <!-- 重启分隔横幅：标识本次启动之后的日志 -->
+            <div v-if="group.items.length === 1 && group.items[0].isRestartMark" class="logging-restart-divider">
+              <span class="logging-restart-divider__rule" />
+              <VIcon icon="mdi-restart" size="14" />
+              <span class="logging-restart-divider__text">{{ group.items[0].message }}</span>
+              <span class="logging-restart-divider__rule" />
+            </div>
+
+            <template v-else>
+              <div class="logging-record-time">{{ displayLogTime(group) }}</div>
 
             <div
               class="logging-record-panel"
@@ -1057,19 +1078,8 @@ onUnmounted(() => {
               </div>
             </div>
           </template>
-        </div>
-      </div>
-
-      <div v-if="pendingLogCount > 0 && !followTail" class="logging-latest-action">
-        <VBtn
-          size="small"
-          color="primary"
-          variant="elevated"
-          prepend-icon="mdi-arrow-down"
-          @click="enableFollow('smooth')"
-        >
-          {{ t('logging.jumpToLatest', { count: pendingLogCount }) }}
-        </VBtn>
+          </div>
+        </template>
       </div>
     </div>
   </div>
@@ -1345,14 +1355,30 @@ onUnmounted(() => {
 .logging-list {
   display: flex;
   flex-direction: column;
-  gap: 0.375rem;
+  gap: 0;
   min-inline-size: 100%;
+}
+
+.logging-day {
+  position: sticky;
+  z-index: 2;
+  inset-block-start: 0;
+  margin-inline: -0.75rem;
+  padding: 0.3rem 0.75rem;
+  border-block-end: 1px solid rgba(var(--v-theme-on-surface), 0.06);
+  background: rgba(var(--v-theme-surface), 0.96);
+  color: var(--logging-muted);
+  font-size: 0.66rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
 }
 
 .logging-record {
   display: grid;
   align-items: start;
-  grid-template-columns: 11rem minmax(0, 1fr);
+  grid-template-columns: 4.6rem minmax(0, 1fr);
 }
 
 /* 重启分隔横幅：跨全宽展示，醒目区分本次启动前后的日志 */
@@ -1383,41 +1409,40 @@ onUnmounted(() => {
 }
 
 .logging-record-time {
-  color: rgb(var(--v-theme-primary));
+  color: var(--logging-muted);
   font-family: 'JetBrains Mono', 'Fira Code', Consolas, monospace;
-  font-size: 0.8125rem;
-  font-weight: 600;
-  line-height: 1.5;
-  padding-block: 0.625rem;
+  font-size: 0.72rem;
+  font-weight: 500;
+  line-height: 1.6;
+  padding-block: 0.3rem;
   white-space: nowrap;
 }
 
 .logging-record-panel {
   display: flex;
   align-items: stretch;
-  border: 1px solid rgba(var(--v-theme-on-surface), 0.04);
-  border-radius: var(--app-surface-radius);
-  gap: 0.75rem;
+  border: 0;
+  border-block-end: 1px solid rgba(var(--v-theme-on-surface), 0.04);
+  border-radius: 0;
+  gap: 0;
   min-inline-size: 0;
-  padding-block: 0.5rem;
-  padding-inline: 0.5rem;
+  padding: 0;
 }
 
-.logging-record-panel.is-even {
-  background: var(--logging-record-bg-even);
-}
-
+.logging-record-panel.is-even,
 .logging-record-panel.is-odd {
-  background: var(--logging-record-bg-odd);
+  background: transparent;
 }
 
-/* 异常级别整行淡色底：比只给级别字样上色更容易扫到 */
+/* 异常级别整行淡色底 + 左侧色条，方便快速扫到 */
 .logging-record-panel.is-level-error {
-  background: rgba(var(--v-theme-error), 0.055);
+  background: rgba(var(--v-theme-error), 0.035);
+  box-shadow: inset 2px 0 0 rgb(var(--v-theme-error));
 }
 
 .logging-record-panel.is-level-warning {
-  background: rgba(var(--v-theme-warning), 0.05);
+  background: rgba(var(--v-theme-warning), 0.035);
+  box-shadow: inset 2px 0 0 rgb(var(--v-theme-warning));
 }
 
 .logging-view.is-dark-theme .logging-record-panel {
@@ -1425,21 +1450,7 @@ onUnmounted(() => {
 }
 
 .logging-record-accent {
-  flex: 0 0 auto;
-  align-self: flex-start;
-  border-radius: 999px;
-  background-color: rgba(var(--v-theme-on-surface), 0.24);
-  block-size: 0.5rem;
-  inline-size: 0.5rem;
-  margin-block-start: 0.45rem;
-}
-
-.logging-record-accent.is-burst {
-  align-self: stretch;
-  border-radius: 999px;
-  block-size: auto;
-  inline-size: 0.5rem;
-  margin-block-start: 0;
+  display: none;
 }
 
 .logging-record-lines {
@@ -1455,10 +1466,11 @@ onUnmounted(() => {
   align-items: flex-start;
   color: var(--logging-text);
   font-family: 'JetBrains Mono', 'Fira Code', Consolas, monospace;
-  font-size: 0.8125rem;
-  gap: 0.75rem;
-  line-height: 1.6;
+  font-size: 0.72rem;
+  gap: 0.5rem;
+  line-height: 1.55;
   min-inline-size: max-content;
+  padding-block: 0.18rem;
 }
 
 .logging-shell.is-wrap .logging-record-line {
@@ -1467,37 +1479,26 @@ onUnmounted(() => {
 
 /* 行首类别色轨：其他类别透明，保证所有行左侧对齐 */
 .logging-record-rail {
-  flex: 0 0 3px;
-  align-self: stretch;
-  border-radius: 999px;
-  block-size: auto;
-  inline-size: 3px;
-  margin-block: 0.28em;
-  margin-inline-end: -0.5rem;
-  opacity: 0.75;
+  display: none;
 }
 
 /* 类别图标占位：其他类别不显示图标但保留宽度，消息正文保持对齐 */
 .logging-record-category {
-  display: inline-flex;
-  flex: 0 0 14px;
-  align-items: center;
-  justify-content: center;
-  align-self: flex-start;
-  block-size: 1.2em;
-  inline-size: 14px;
-  margin-block-start: 0.12em;
+  display: none;
 }
 
-/* 关键事件加粗，便于在精简日志里快速定位结果 */
+/* 关键事件不再加粗，保持统一字号 */
 .logging-record-line.is-key-event .logging-record-body {
-  font-weight: 600;
+  font-weight: inherit;
 }
 
 .logging-record-level {
-  flex: 0 0 4rem;
-  font-weight: 700;
-  min-inline-size: 4rem;
+  flex: 0 0 3.6rem;
+  font-size: 0.62rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  min-inline-size: 3.6rem;
+  padding-block-start: 0.1em;
 }
 
 .logging-record-body {
