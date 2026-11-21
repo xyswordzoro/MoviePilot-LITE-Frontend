@@ -1057,7 +1057,7 @@ onUnmounted(() => {
                   <span class="logging-record-rail" :style="{ backgroundColor: lineRailColor(item) }" aria-hidden="true" />
 
                   <div class="logging-record-level" :class="`level-${(item.level || 'plain').toLowerCase()}`">
-                    {{ item.displayLevel }}
+                    {{ item.displayLevel.replace(/:$/, '') }}
                   </div>
 
                   <div v-if="item.appName" class="logging-record-app">[{{ item.appName }}]</div>
