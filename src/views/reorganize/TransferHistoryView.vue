@@ -1253,8 +1253,8 @@ onUnmounted(() => {
             <VBtn
               v-bind="props"
               class="transfer-history-tool-btn"
-              :color="selectMode ? 'primary' : undefined"
-              :variant="selectMode ? 'tonal' : 'text'"
+              :class="{ 'is-active': selectMode }"
+              :variant="selectMode ? 'tonal' : 'outlined'"
               :icon="selectMode ? 'mdi-checkbox-multiple-marked-outline' : 'mdi-checkbox-multiple-blank-outline'"
               size="small"
               @click="toggleSelectMode"
@@ -1266,7 +1266,7 @@ onUnmounted(() => {
             <VBtn
               v-bind="props"
               class="transfer-history-tool-btn"
-              variant="text"
+              variant="outlined"
               color="success"
               icon="mdi-redo-variant"
               size="small"
@@ -1279,7 +1279,7 @@ onUnmounted(() => {
             <VBtn
               v-bind="props"
               class="transfer-history-tool-btn"
-              variant="text"
+              variant="outlined"
               color="error"
               icon="mdi-trash-can-outline"
               size="small"
@@ -1292,7 +1292,7 @@ onUnmounted(() => {
             <VBtn
               v-bind="props"
               class="transfer-history-tool-btn"
-              variant="text"
+              variant="outlined"
               icon="mdi-timer-sand-paused"
               size="small"
               @click="openTransferQueueDialog"
@@ -1308,14 +1308,14 @@ onUnmounted(() => {
             <VBtn
               v-bind="props"
               class="transfer-history-tool-btn"
-              variant="text"
+              variant="outlined"
               :icon="allCardsSelected ? 'mdi-select-off' : 'mdi-select-all'"
               size="small"
               @click="toggleSelectAllCards"
             />
           </template>
         </VTooltip>
-        <VBtnGroup variant="outlined" divided rounded class="transfer-history-view-toggle">
+        <VBtnGroup variant="text" rounded class="transfer-history-view-toggle">
           <VTooltip :text="t('transferHistory.cardMode')" location="bottom">
             <template #activator="{ props }">
               <VBtn
@@ -1541,7 +1541,6 @@ ${t('transferHistory.pathTip.dest')}${item?.dest || ''}`"
               <span class="transfer-history-card-storage">{{ storageDict[item?.src_storage || ''] }}</span>
               <span class="transfer-history-card-path-text">{{ item?.src }}</span>
             </div>
-            <div class="transfer-history-card-path-arrow">↓</div>
             <div class="transfer-history-card-path">
               <span class="transfer-history-card-storage">{{ storageDict[item?.dest_storage || ''] }}</span>
               <span class="transfer-history-card-path-text">{{ item?.dest }}</span>
@@ -1798,8 +1797,9 @@ ${t('transferHistory.pathTip.dest')}${item?.dest || ''}`"
 
 .transfer-history-card {
   overflow: hidden;
-  border: var(--app-card-light-border);
+  border: none;
   border-radius: 14px;
+  background: transparent;
 }
 
 .transfer-history-toolbar {
@@ -1869,18 +1869,60 @@ ${t('transferHistory.pathTip.dest')}${item?.dest || ''}`"
 
 .transfer-history-view-toggle {
   flex: 0 0 auto;
-  block-size: 36px;
+  padding: 3px;
+  border: none;
+  border-radius: 11px !important;
+  background: rgba(var(--v-theme-on-surface), 0.045);
+  block-size: 40px;
 }
 
-.transfer-history-tool-btn {
+.transfer-history-tool-btn.v-btn {
   flex: 0 0 auto;
-  block-size: 36px;
-  inline-size: 36px;
+  border: none;
+  border-radius: 11px;
+  background: rgba(var(--v-theme-on-surface), 0.045) !important;
+  box-shadow: none;
+  color: rgba(var(--v-theme-on-surface), 0.62) !important;
+  block-size: 40px;
+  inline-size: 40px;
+}
+
+.transfer-history-tool-btn.v-btn:hover {
+  background: rgba(var(--v-theme-on-surface), 0.085) !important;
+}
+
+.transfer-history-tool-btn.v-btn.text-success {
+  background: rgba(var(--v-theme-success), 0.12) !important;
+  color: rgb(var(--v-theme-success)) !important;
+}
+
+.transfer-history-tool-btn.v-btn.text-error {
+  background: rgba(var(--v-theme-error), 0.1) !important;
+  color: rgb(var(--v-theme-error)) !important;
+}
+
+.transfer-history-tool-btn.v-btn.is-active {
+  background: rgba(var(--v-theme-primary), 0.13) !important;
+  color: rgb(var(--v-theme-primary)) !important;
 }
 
 .transfer-history-view-toggle .v-btn {
-  inline-size: 40px;
-  min-inline-size: 40px;
+  border-radius: 8px !important;
+  block-size: 34px;
+  inline-size: 36px;
+  min-inline-size: 36px;
+}
+
+.transfer-history-view-toggle .v-btn.bg-primary,
+.transfer-history-view-toggle .v-btn--variant-tonal {
+  background: rgba(var(--v-theme-primary), 0.13) !important;
+  color: rgb(var(--v-theme-primary)) !important;
+}
+
+.transfer-history-view-toggle .v-btn--variant-text {
+  background: transparent !important;
+  box-shadow: none;
+  color: rgba(var(--v-theme-on-surface), 0.55);
 }
 
 .transfer-history-table {
@@ -2156,8 +2198,8 @@ ${t('transferHistory.pathTip.dest')}${item?.dest || ''}`"
   position: relative;
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding: 12px 16px;
+  gap: 14px;
+  padding: 14px 16px;
   overflow-y: auto;
   scrollbar-width: thin;
 }
@@ -2179,9 +2221,10 @@ ${t('transferHistory.pathTip.dest')}${item?.dest || ''}`"
 .transfer-history-card-item {
   display: flex;
   gap: 12px;
-  border: 1px solid rgba(var(--v-theme-on-surface), 0.08);
+  border: 1px solid rgba(var(--v-theme-on-surface), 0.09);
   border-radius: 12px;
-  background: rgba(var(--v-theme-surface), var(--app-card-surface-opacity, 1));
+  background: rgb(var(--v-theme-surface));
+  box-shadow: 0 1px 3px rgba(31, 35, 48, 0.04);
   padding: 12px 14px;
   cursor: default;
   transition:
@@ -2189,19 +2232,23 @@ ${t('transferHistory.pathTip.dest')}${item?.dest || ''}`"
     background-color 0.15s ease;
 }
 
+.transfer-history-card-item:hover {
+  border-color: rgba(var(--v-theme-primary), 0.3);
+}
+
 .transfer-history-card-item.is-selected {
   border-color: rgba(var(--v-theme-primary), 0.4);
-  background: rgba(var(--v-theme-primary), 0.05);
+  background: rgba(var(--v-theme-primary), 0.06);
 }
 
 .transfer-history-card-poster {
   position: relative;
   flex: 0 0 auto;
+  align-self: stretch;
   border-radius: 8px;
   overflow: hidden;
   background: rgba(var(--v-theme-on-surface), 0.05);
-  block-size: 82px;
-  inline-size: 56px;
+  inline-size: 62px;
 }
 
 .transfer-history-card-poster img {
@@ -2225,7 +2272,7 @@ ${t('transferHistory.pathTip.dest')}${item?.dest || ''}`"
   display: flex;
   flex: 1;
   flex-direction: column;
-  gap: 7px;
+  gap: 6px;
   min-inline-size: 0;
 }
 
@@ -2338,20 +2385,20 @@ ${t('transferHistory.pathTip.dest')}${item?.dest || ''}`"
 }
 
 .transfer-history-card-paths {
-  display: grid;
-  grid-template-columns: 46px minmax(0, 1fr);
-  gap: 3px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
   min-inline-size: 0;
 }
 
 .transfer-history-card-path {
   display: flex;
-  grid-column: 1 / -1;
   align-items: center;
   gap: 8px;
   min-inline-size: 0;
   color: rgba(var(--v-theme-on-surface), 0.5);
   font-size: 10.5px;
+  line-height: 1.45;
 }
 
 .transfer-history-card-storage {
@@ -2372,15 +2419,6 @@ ${t('transferHistory.pathTip.dest')}${item?.dest || ''}`"
   min-inline-size: 0;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.transfer-history-card-path-arrow {
-  grid-column: 1;
-  justify-self: center;
-  color: rgba(var(--v-theme-on-surface), 0.35);
-  font-size: 11px;
-  line-height: 1;
-  text-align: center;
 }
 
 .transfer-history-card-err {
