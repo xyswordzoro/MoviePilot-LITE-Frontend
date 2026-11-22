@@ -1074,6 +1074,15 @@ onUnmounted(() => {
 
                 <div v-if="line.item.appName" class="logging-record-app">[{{ line.item.appName }}]</div>
 
+                <span class="logging-record-category" :title="categoryLabel(line.item.category)">
+                  <VIcon
+                    v-if="showsCategoryMarker(line.item)"
+                    :icon="categoryIcon(line.item.category)"
+                    :style="{ color: categoryColor(line.item.category) }"
+                    size="14"
+                  />
+                </span>
+
                 <div class="logging-record-body">
                   {{ line.item.message }}
                 </div>
@@ -1531,7 +1540,14 @@ onUnmounted(() => {
 
 /* 类别图标占位：其他类别不显示图标但保留宽度，消息正文保持对齐 */
 .logging-record-category {
-  display: none;
+  display: inline-flex;
+  flex: 0 0 14px;
+  align-items: center;
+  justify-content: center;
+  align-self: flex-start;
+  block-size: 1.2em;
+  inline-size: 14px;
+  margin-block-start: 0.12em;
 }
 
 /* 关键事件不再加粗，保持统一字号 */
