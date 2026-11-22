@@ -1482,7 +1482,9 @@ onUnmounted(() => {
   border-radius: 0;
   gap: 0;
   min-inline-size: 0;
+  /* 行首留白：异常级别的左侧色条与文字保持间隙，各级别文字对齐不变 */
   padding: 0;
+  padding-inline-start: 0.5rem;
 }
 
 .logging-record-panel.is-even,
