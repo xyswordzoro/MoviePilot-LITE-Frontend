@@ -37,17 +37,17 @@ const siteLogUrl = computed(() => `${import.meta.env.VITE_API_BASE_URL}site_log/
     v-if="visible"
     v-model="visible"
     :scrollable="display.mdAndUp.value"
-    max-width="80rem"
+    max-width="66rem"
     :fullscreen="!display.mdAndUp.value"
   >
     <VCard class="site-log-dialog-card">
-      <VDialogCloseBtn v-model="visible" />
-      <VCardItem>
-        <VCardTitle class="d-inline-flex">
-          <VIcon icon="mdi-rss" class="me-2" />
-          {{ t('shortcut.siteLog.subtitle') }}
-        </VCardTitle>
-      </VCardItem>
+      <VDialogCloseBtn v-model="visible" inner-class="site-log-dialog-close" />
+      <div class="site-log-dialog-head">
+        <div class="site-log-dialog-heading">
+          <VIcon icon="mdi-rss" size="20" />
+          <span class="site-log-dialog-title">{{ t('shortcut.siteLog.subtitle') }}</span>
+        </div>
+      </div>
       <VDivider />
       <VCardText class="site-log-dialog-content pa-0">
         <iframe
@@ -61,6 +61,39 @@ const siteLogUrl = computed(() => `${import.meta.env.VITE_API_BASE_URL}site_log/
 </template>
 
 <style scoped>
+/* 头部与实时日志弹窗保持一致：48px 高、20px 图标、15px 标题 */
+.site-log-dialog-head {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-block-size: 48px;
+  padding: 6px 46px 6px 18px;
+}
+
+.site-log-dialog-heading {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-inline-size: 0;
+}
+
+.site-log-dialog-title {
+  color: rgba(var(--v-theme-on-surface), 0.92);
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.site-log-dialog-close {
+  position: absolute;
+  inset-block-start: 10px;
+  inset-inline-end: 12px;
+  block-size: 28px;
+  inline-size: 28px;
+}
+
 .site-log-frame {
   border: none;
   inline-size: 100%;
