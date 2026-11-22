@@ -50,7 +50,7 @@ function allLoggingDownloadUrl() {
     :fullscreen="!display.mdAndUp.value"
   >
     <VCard class="logging-dialog-card">
-      <VDialogCloseBtn v-model="visible" />
+      <VDialogCloseBtn v-model="visible" inner-class="logging-dialog-close" />
       <div class="logging-dialog-head">
         <div class="logging-dialog-heading">
           <VIcon icon="mdi-file-document" size="20" />
@@ -85,7 +85,16 @@ function allLoggingDownloadUrl() {
   align-items: center;
   gap: 12px;
   min-block-size: 48px;
-  padding: 6px 46px 6px 18px;
+  padding: 6px 56px 6px 18px;
+}
+
+/* 关闭按钮与右侧操作按钮垂直居中对齐 */
+.logging-dialog-close {
+  position: absolute;
+  inset-block-start: 10px;
+  inset-inline-end: 12px;
+  block-size: 28px;
+  inline-size: 28px;
 }
 
 .logging-dialog-heading {
