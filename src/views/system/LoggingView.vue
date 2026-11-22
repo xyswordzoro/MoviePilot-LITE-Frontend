@@ -917,7 +917,7 @@ onUnmounted(() => {
     :class="{ 'is-dark-theme': isDarkTheme, 'is-transparent-theme': isTransparentTheme }"
     :style="loggingViewStyle"
   >
-    <div class="logging-toolbar px-3">
+    <div class="logging-toolbar">
       <VBtnToggle
         v-if="display.mdAndUp.value"
         v-model="selectedLevel"
@@ -1125,6 +1125,8 @@ onUnmounted(() => {
   flex-wrap: wrap;
   align-items: center;
   gap: 0.5rem;
+  padding-block: 0.5rem;
+  padding-inline: 1.25rem;
 }
 
 .logging-search {
@@ -1317,7 +1319,7 @@ onUnmounted(() => {
   position: relative;
   overflow: auto;
   flex: 1 1 auto;
-  padding: 0.875rem;
+  padding: 0.75rem 1.25rem;
   border: 1px solid var(--logging-border);
   -webkit-backdrop-filter: var(--logging-shell-backdrop-filter);
   backdrop-filter: var(--logging-shell-backdrop-filter);

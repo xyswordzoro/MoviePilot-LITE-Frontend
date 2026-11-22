@@ -51,25 +51,25 @@ function allLoggingDownloadUrl() {
   >
     <VCard class="logging-dialog-card">
       <VDialogCloseBtn v-model="visible" />
-      <VCardItem>
-        <VCardTitle class="d-inline-flex">
-          <VIcon icon="mdi-file-document" class="me-2" />
-          {{ t('shortcut.log.subtitle') }}
-          <span class="ms-4 d-inline-flex align-center ga-1">
-            <a class="d-inline-flex align-center" :href="allLoggingDownloadUrl()" target="_blank">
-              <VChip color="grey-darken-1" size="small">
-                <VIcon icon="mdi-download" size="small" start />
-                {{ t('common.download') }}
-              </VChip>
-            </a>
-            <a class="d-inline-flex align-center" :href="allLoggingUrl()" target="_blank">
-              <VChip color="grey-darken-1" size="small">
-                <VIcon icon="mdi-open-in-new" size="small" start />
-                {{ t('common.openInNewWindow') }}
-              </VChip>
-            </a>
-          </span>
-        </VCardTitle>
+      <VCardItem class="logging-dialog-head">
+        <div class="logging-dialog-heading">
+          <VIcon icon="mdi-file-document" size="20" />
+          <span class="logging-dialog-title">{{ t('shortcut.log.subtitle') }}</span>
+        </div>
+        <div class="logging-dialog-actions">
+          <a :href="allLoggingDownloadUrl()" target="_blank" class="logging-dialog-action-link">
+            <VChip variant="text" size="small" class="logging-dialog-action">
+              <VIcon icon="mdi-download" size="16" start />
+              {{ t('common.download') }}
+            </VChip>
+          </a>
+          <a :href="allLoggingUrl()" target="_blank" class="logging-dialog-action-link">
+            <VChip variant="text" size="small" class="logging-dialog-action">
+              <VIcon icon="mdi-open-in-new" size="16" start />
+              {{ t('common.openInNewWindow') }}
+            </VChip>
+          </a>
+        </div>
       </VCardItem>
       <VDivider />
       <VCardText class="logging-dialog-content pa-0">
@@ -80,6 +80,52 @@ function allLoggingDownloadUrl() {
 </template>
 
 <style scoped>
+.logging-dialog-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-block-size: 48px;
+  padding: 6px 46px 6px 18px;
+}
+
+.logging-dialog-heading {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-inline-size: 0;
+}
+
+.logging-dialog-title {
+  color: rgba(var(--v-theme-on-surface), 0.92);
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.logging-dialog-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-inline-start: auto;
+}
+
+.logging-dialog-action-link {
+  display: inline-flex;
+  text-decoration: none;
+}
+
+.logging-dialog-action {
+  color: rgba(var(--v-theme-on-surface), 0.6);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.logging-dialog-action:hover {
+  color: rgba(var(--v-theme-on-surface), 0.85);
+}
+
 @media (width <= 960px) {
   .logging-dialog-card {
     display: flex;
