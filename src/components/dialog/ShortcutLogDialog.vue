@@ -51,7 +51,7 @@ function allLoggingDownloadUrl() {
   >
     <VCard class="logging-dialog-card">
       <VDialogCloseBtn v-model="visible" />
-      <VCardItem class="logging-dialog-head">
+      <div class="logging-dialog-head">
         <div class="logging-dialog-heading">
           <VIcon icon="mdi-file-document" size="20" />
           <span class="logging-dialog-title">{{ t('shortcut.log.subtitle') }}</span>
@@ -70,7 +70,7 @@ function allLoggingDownloadUrl() {
             </VChip>
           </a>
         </div>
-      </VCardItem>
+      </div>
       <VDivider />
       <VCardText class="logging-dialog-content pa-0">
         <LoggingView logfile="moviepilot.log" />
