@@ -408,6 +408,12 @@ defineExpose({
   min-block-size: 28px;
   font-size: 0.78rem;
   padding-block: 0;
+  padding-inline: 14px 10px;
+}
+
+/* 清空按钮与右侧边缘留出呼吸空间 */
+.toolbar-search :deep(.v-field__clearable) {
+  padding-inline-end: 6px;
 }
 
 .toolbar-search :deep(.v-field__prepend-inner) {
