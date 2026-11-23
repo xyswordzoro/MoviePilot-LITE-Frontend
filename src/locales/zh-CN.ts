@@ -3324,6 +3324,12 @@ export default {
     loadingDirectoryStructure: '加载目录结构...',
     reorganize: '整理',
     filterPlaceholder: '搜索（支持 * ? 通配符）',
+    statSummary: '{folders} 个文件夹 · {files} 个文件 · 共 {size}',
+    statSummaryNoSize: '{folders} 个文件夹 · {files} 个文件',
+    modifiedAt: '修改于 {time}',
+    selectMode: '选择模式',
+    moreActions: '更多操作',
+    ignoreCase: '忽略大小写',
   },
   person: {
     alias: '别名：',

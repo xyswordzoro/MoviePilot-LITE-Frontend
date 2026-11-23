@@ -3373,6 +3373,12 @@ export default {
     loadingDirectoryStructure: 'Loading directory structure...',
     reorganize: 'Reorganize',
     filterPlaceholder: 'Filter (supports * ? wildcards)',
+    statSummary: '{folders} folders · {files} files · {size}',
+    statSummaryNoSize: '{folders} folders · {files} files',
+    modifiedAt: 'Modified {time}',
+    selectMode: 'Select mode',
+    moreActions: 'More actions',
+    ignoreCase: 'Ignore case',
   },
   person: {
     alias: 'Also Known As:',

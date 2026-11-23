@@ -5,10 +5,6 @@ import FileNavigator from './FileNavigator.vue'
 import type { EndPoints, FileItem, StorageConf } from '@/api/types'
 import { storageIconDict } from '@/api/constants'
 import type { AxiosInstance } from 'axios'
-import { useDynamicButton } from '@/composables/useDynamicButton'
-import { usePWA } from '@/composables/usePWA'
-import { useUserStore } from '@/stores'
-import { buildUserPermissionContext, hasPermission } from '@/utils/permission'
 
 // LocalStorage keys
 const SORT_KEY = 'fileBrowser.sort'
@@ -42,13 +38,13 @@ const props = defineProps({
 
 // 对外事件
 const emit = defineEmits(['pathchanged'])
-const route = useRoute()
-const { appMode } = usePWA()
-const userStore = useUserStore()
-const canManage = computed(() =>
-  hasPermission(buildUserPermissionContext(userStore.superUser, userStore.permissions), 'manage'),
-)
-const toolbarRef = ref<InstanceType<typeof FileToolbar> | null>(null)
+const fileListRef = ref<InstanceType<typeof FileList> | null>(null)
+
+// 列表控件状态：由工具栏托管，列表通过 v-model 代理
+const ignoreCase = ref(true)
+const selectMode = ref(false)
+const selectedCount = ref(0)
+const filter = ref('')
 
 const fileIcons = {
   // 压缩包
@@ -138,19 +134,6 @@ const fileIcons = {
   // 其他
   other: 'mdi-file-outline',
 }
-
-function openNewFolderDialog() {
-  toolbarRef.value?.openNewFolderDialog()
-}
-
-const showFloatingNewFolderAction = computed(() => route.path === '/filemanager' && canManage.value)
-
-useDynamicButton({
-  icon: 'mdi-folder-plus-outline',
-  onClick: openNewFolderDialog,
-  permission: 'manage',
-  show: computed(() => appMode.value && showFloatingNewFolderAction.value),
-})
 
 // 加载次数
 const loading = ref(0)
@@ -300,18 +283,29 @@ onUnmounted(cleanupDrag)
   <div class="mx-auto overflow-hidden" :loading="loading > 0">
     <div v-if="item">
       <FileToolbar
-        ref="toolbarRef"
         :sort="sort"
         :item="item"
         :itemstack="itemstack"
         :storages="storagesArray"
         :endpoints="endpoints"
         :axios="axios"
-        :show-new-folder-button="!showFloatingNewFolderAction"
+        :show-tree="showDirTree"
+        :ignore-case="ignoreCase"
+        :select-mode="selectMode"
+        :selected-count="selectedCount"
+        :filter="filter"
+        @update:filter="filter = $event"
         @storagechanged="storageChanged"
         @pathchanged="pathChanged"
         @foldercreated="refreshPending = true"
         @sortchanged="sortChanged"
+        @toggle-tree="switchDirTree(!showDirTree)"
+        @toggle-ignore-case="ignoreCase = !ignoreCase"
+        @toggle-select-mode="selectMode = !selectMode"
+        @refresh="fileListRef?.refresh()"
+        @batch-scrape="fileListRef?.showBatchScrape()"
+        @batch-transfer="fileListRef?.showBatchTransfer()"
+        @batch-delete="fileListRef?.batchDelete()"
       />
       <div class="flex">
         <FileNavigator
@@ -330,6 +324,10 @@ onUnmounted(cleanupDrag)
           <VIcon class="divider-icon" size="small">mdi-drag-vertical</VIcon>
         </div>
         <FileList
+          ref="fileListRef"
+          v-model:ignore-case="ignoreCase"
+          v-model:select-mode="selectMode"
+          v-model:filter="filter"
           :item="item"
           :icons="fileIcons"
           :endpoints="endpoints"
@@ -345,23 +343,11 @@ onUnmounted(cleanupDrag)
           @filedeleted="refreshPending = true"
           @renamed="refreshPending = true"
           @items-updated="fileListUpdated"
-          @switch-tree="switchDirTree"
+          @update:selected-count="selectedCount = $event"
         />
       </div>
     </div>
   </div>
-
-  <Teleport to="body" v-if="!appMode && showFloatingNewFolderAction">
-    <div class="compact-fab-stack">
-      <VFab
-        icon="mdi-folder-plus-outline"
-        color="primary"
-        appear
-        class="compact-fab compact-fab--primary"
-        @click="openNewFolderDialog"
-      />
-    </div>
-  </Teleport>
 </template>
 
 <style scoped>

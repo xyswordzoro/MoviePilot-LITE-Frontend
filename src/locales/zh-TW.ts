@@ -3323,6 +3323,12 @@ export default {
     loadingDirectoryStructure: '加載目錄結構...',
     reorganize: '整理',
     filterPlaceholder: '搜尋（支援 * ? 萬用字元）',
+    statSummary: '{folders} 個資料夾 · {files} 個檔案 · 共 {size}',
+    statSummaryNoSize: '{folders} 個資料夾 · {files} 個檔案',
+    modifiedAt: '修改於 {time}',
+    selectMode: '選擇模式',
+    moreActions: '更多操作',
+    ignoreCase: '忽略大小寫',
   },
   person: {
     alias: '別名：',
