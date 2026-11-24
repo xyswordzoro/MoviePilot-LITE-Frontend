@@ -640,7 +640,7 @@ watch(
             :width="props.width"
             :height="props.height"
             @click="handleCardClick"
-            class="plugin-card app-hover-lift-card flex flex-col h-full"
+            class="plugin-card app-hover-lift-card flex h-full"
             :class="{
               'app-hover-lift-card--hovering': hover.isHovering && !props.sortable,
               'cursor-move': props.sortable,
@@ -648,106 +648,92 @@ watch(
             :style="accentStyle"
             :ripple="!props.sortable"
           >
-            <div class="plugin-card__banner flex-grow">
-              <VCardText class="px-2 pt-2 pb-0">
-                <VCardTitle
-                  class="text-white px-2 pb-0 text-lg text-shadow whitespace-nowrap overflow-hidden text-ellipsis"
-                  :class="{ 'plugin-card__title--with-status': hasCardStatus }"
-                >
-                  <VBadge dot inline :color="props.plugin?.state ? 'success' : 'secondary'" />
-                  {{ props.plugin?.plugin_name }}
-                  <span class="text-sm mt-1 text-gray-200"> v{{ props.plugin?.plugin_version }} </span>
-                </VCardTitle>
-              </VCardText>
-              <div class="relative flex flex-row items-start px-2 justify-between grow">
-                <div class="relative flex-1 min-w-0">
-                  <div class="px-2 py-1 text-white text-sm text-shadow overflow-hidden line-clamp-3 ...">
-                    {{ props.plugin?.plugin_desc }}
-                  </div>
+            <div class="plugin-card__body">
+              <!-- 左侧品牌色块：图标 + 评分 -->
+              <div class="plugin-card__side">
+                <div class="plugin-card__side-icon">
+                  <VImg
+                    ref="imageRef"
+                    :src="iconPath"
+                    aspect-ratio="1"
+                    cover
+                    @load="imageLoaded"
+                    @error="imageFailed"
+                  />
                 </div>
                 <div
-                  class="relative flex-shrink-0 self-center pb-3"
-                  :class="{ 'cursor-move': props.sortable && display.mdAndUp.value }"
+                  v-if="hasCardRating"
+                  class="plugin-card__side-rate"
+                  :title="cardRatingSummary"
                 >
-                  <VAvatar size="48">
-                    <VImg
-                      ref="imageRef"
-                      :src="iconPath"
-                      aspect-ratio="4/3"
-                      cover
-                      @load="imageLoaded"
-                      @error="imageFailed"
-                    />
-                  </VAvatar>
+                  <VIcon icon="mdi-star" size="10" />
+                  <span>{{ cardRatingValue }}</span>
                 </div>
+                <div v-else class="plugin-card__side-rate plugin-card__side-rate--muted">--</div>
               </div>
-            </div>
-            <VCardText
-              class="flex flex-col align-self-baseline justify-between px-2 py-2 w-full overflow-hidden max-h-10 min-h-10"
-            >
-              <div class="flex flex-nowrap items-center w-full pe-10">
-                <div class="flex flex-nowrap max-w-40 items-center align-middle">
-                  <VImg :src="authorPath" class="author-avatar" @load="isAvatarLoaded = true">
+
+              <!-- 右侧内容区 -->
+              <div class="plugin-card__content">
+                <div class="plugin-card__head">
+                  <span class="plugin-card__name" :title="props.plugin?.plugin_name">
+                    <VBadge v-if="props.plugin?.state" dot inline color="success" />
+                    {{ props.plugin?.plugin_name }}
+                  </span>
+                  <span class="plugin-card__ver">v{{ props.plugin?.plugin_version }}</span>
+                </div>
+
+                <div class="plugin-card__desc">{{ props.plugin?.plugin_desc }}</div>
+
+                <div class="plugin-card__foot">
+                  <VImg :src="authorPath" class="plugin-card__avatar" @load="isAvatarLoaded = true">
                     <template #default>
-                      <VIcon v-if="!isAvatarLoaded" size="small" icon="mdi-github" class="me-1" />
+                      <VIcon v-if="!isAvatarLoaded" size="small" icon="mdi-github" />
                     </template>
                   </VImg>
-                  <span v-if="props.sortable" class="overflow-hidden text-ellipsis whitespace-nowrap">
-                    {{ props.plugin?.plugin_author }}
-                  </span>
+                  <span v-if="props.sortable" class="plugin-card__author">{{ props.plugin?.plugin_author }}</span>
                   <a
                     v-else
                     :href="props.plugin?.author_url"
                     target="_blank"
                     @click.stop
-                    class="overflow-hidden text-ellipsis whitespace-nowrap"
+                    class="plugin-card__author"
                   >
                     {{ props.plugin?.plugin_author }}
                   </a>
+                  <span v-if="props.count" class="plugin-card__count">
+                    <VIcon size="small" icon="mdi-download" />
+                    {{ formatDownloadCount(props.count) }}
+                  </span>
+                  <span
+                    v-if="props.plugin?.has_update"
+                    class="plugin-card__update"
+                    :title="t('plugin.hasUpdate')"
+                  >
+                    <VIcon icon="mdi-new-box" size="14" color="warning" />
+                  </span>
+                  <div v-if="!props.sortable" class="plugin-card__menu">
+                    <IconBtn size="small" density="compact" @click.stop>
+                      <VIcon icon="mdi-dots-vertical" size="16" />
+                      <VMenu v-model="menuVisible" activator="parent" close-on-content-click>
+                        <VList>
+                          <VListItem
+                            v-for="(item, i) in dropdownItems"
+                            v-show="item.show"
+                            :key="i"
+                            :base-color="item.props.color"
+                            @click="item.props.click"
+                          >
+                            <template #prepend>
+                              <VIcon :icon="item.props.prependIcon" />
+                            </template>
+                            <VListItemTitle>{{ item.title }}</VListItemTitle>
+                          </VListItem>
+                        </VList>
+                      </VMenu>
+                    </IconBtn>
+                  </div>
                 </div>
-                <span v-if="props.count" class="ms-2 flex-shrink-0 download-count items-center align-middle">
-                  <VIcon size="small" icon="mdi-download" />
-                  <span class="text-sm">{{ formatDownloadCount(props.count) }}</span>
-                </span>
               </div>
-              <div v-if="!props.sortable" class="absolute bottom-0 right-0">
-                <IconBtn @click.stop>
-                  <VIcon icon="mdi-dots-vertical" />
-                  <VMenu v-model="menuVisible" activator="parent" close-on-content-click>
-                    <VList>
-                      <VListItem
-                        v-for="(item, i) in dropdownItems"
-                        v-show="item.show"
-                        :key="i"
-                        :base-color="item.props.color"
-                        @click="item.props.click"
-                      >
-                        <template #prepend>
-                          <VIcon :icon="item.props.prependIcon" />
-                        </template>
-                        <VListItemTitle>{{ item.title }}</VListItemTitle>
-                      </VListItem>
-                    </VList>
-                  </VMenu>
-                </IconBtn>
-              </div>
-            </VCardText>
-            <div
-              v-if="props.plugin?.has_update"
-              class="plugin-card__status plugin-card__status--update"
-              :aria-label="t('plugin.hasUpdate')"
-              :title="t('plugin.hasUpdate')"
-            >
-              <VIcon icon="mdi-new-box" class="text-white" size="20" />
-            </div>
-            <div
-              v-else-if="hasCardRating"
-              class="plugin-card__status plugin-card__status--rating"
-              :aria-label="cardRatingSummary"
-              :title="cardRatingSummary"
-            >
-              <VIcon icon="mdi-star" color="warning" size="16" />
-              <span>{{ cardRatingValue }}</span>
             </div>
           </VCard>
         </div>
@@ -761,43 +747,159 @@ watch(
   inline-size: 100%;
 }
 
-.plugin-card__title--with-status {
-  padding-inline-end: 4rem !important;
+/* ===== 横向分栏卡片：左侧品牌色块 + 右侧内容 ===== */
+.plugin-card {
+  overflow: hidden;
+  border-radius: 14px;
 }
 
-.plugin-card__status {
-  position: absolute;
-  z-index: 2;
+.plugin-card__body {
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr);
+  inline-size: 100%;
+  min-block-size: 104px;
+}
+
+.plugin-card__side {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  padding-block: 10px 8px;
+  color: #fff;
+  // accentStyle 在根 VCard 提供 --plugin-card-accent-rgb，未提色时用主题色兜底
+  --side-accent: var(--plugin-card-accent-rgb, var(--v-theme-primary));
+  background-image: linear-gradient(
+    150deg,
+    rgba(var(--side-accent), 1) 0%,
+    rgba(var(--side-accent), 0.78) 100%
+  );
+
+  &::after {
+    position: absolute;
+    background: linear-gradient(160deg, rgba(255, 255, 255, 0.18), rgba(0, 0, 0, 0.08));
+    content: '';
+    inset: 0;
+    pointer-events: none;
+  }
+}
+
+.plugin-card__side-icon {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.4);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.22);
+  block-size: 34px;
+  inline-size: 34px;
+}
+
+.plugin-card__side-rate {
+  position: relative;
+  z-index: 1;
   display: inline-flex;
   align-items: center;
-  color: white;
-  inset-block-start: 0.625rem;
-  inset-inline-end: 0.625rem;
-  line-height: 1;
-  text-shadow: 0 1px 2px rgba(0, 0, 0, 65%);
+  gap: 2px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.18);
+  font-size: 0.68rem;
+  font-weight: 700;
+  padding-block: 2px;
+  padding-inline: 8px;
+
+  &--muted {
+    background: rgba(0, 0, 0, 0.1);
+    opacity: 0.85;
+  }
 }
 
-.plugin-card__status--rating {
-  gap: 0.125rem;
-  font-size: 0.75rem;
-  font-weight: 600;
+.plugin-card__content {
+  display: flex;
+  flex-direction: column;
+  min-inline-size: 0;
+  padding-block: 9px 7px;
+  padding-inline: 10px;
 }
 
-.card-cover-blurred::before {
-  position: absolute;
-  /* stylelint-disable-next-line property-no-vendor-prefix */
-  -webkit-backdrop-filter: blur(2px);
-  backdrop-filter: blur(2px);
-  background: rgba(29, 39, 59, 48%);
-  content: '';
-  inset: 0;
+.plugin-card__head {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-inline-size: 0;
 }
 
-.author-avatar {
+.plugin-card__name {
+  overflow: hidden;
+  color: rgba(var(--v-theme-on-surface), 0.92);
+  font-size: 0.84rem;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.plugin-card__ver {
+  flex: 0 0 auto;
+  color: rgba(var(--v-theme-on-surface), 0.42);
+  font-size: 0.65rem;
+}
+
+.plugin-card__desc {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  color: rgba(var(--v-theme-on-surface), 0.58);
+  font-size: 0.72rem;
+  line-height: 1.45;
+  margin-block-start: 4px;
+  min-block-size: 2.6em;
+}
+
+.plugin-card__foot {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  border-block-start: 1px solid rgba(var(--v-theme-on-surface), 0.06);
+  color: rgba(var(--v-theme-on-surface), 0.5);
+  font-size: 0.68rem;
+  margin-block-start: auto;
+  min-block-size: 24px;
+  min-inline-size: 0;
+  padding-block-start: 4px;
+}
+
+.plugin-card__avatar {
+  flex: 0 0 18px;
   border-radius: 50%;
-  block-size: 24px;
-  inline-size: 24px;
-  margin-inline-end: 8px;
+  block-size: 18px;
+  inline-size: 18px;
   object-fit: cover;
+}
+
+.plugin-card__author {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.plugin-card__count {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex: 0 0 auto;
+}
+
+.plugin-card__update {
+  display: inline-flex;
+  flex: 0 0 auto;
+}
+
+.plugin-card__menu {
+  margin-inline-start: auto;
 }
 </style>

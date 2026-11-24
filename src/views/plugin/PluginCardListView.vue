@@ -71,73 +71,10 @@ const localRepoLabel = computed(() => t('plugin.local'))
 // 使用动态标签页
 const { registerHeaderTab } = useDynamicHeaderTab()
 
-// 注册动态标签页（在setup顶层立即执行）
-registerHeaderTab({
-  items: pluginTabs,
-  modelValue: activeTab,
-  appendButtons: [
-    {
-      icon: 'mdi-filter-multiple-outline',
-      variant: 'text',
-      color: computed(() =>
-        installedFilter.value || hasUpdateFilter.value || enabledFilter.value ? 'primary' : 'gray',
-      ),
-      class: 'settings-icon-button',
-      dataAttr: 'installed-filter-btn',
-      permission: 'admin',
-      action: () => {
-        filterInstalledPluginDialog.value = true
-      },
-      show: computed(() => activeTab.value === 'installed'),
-    },
-    {
-      icon: 'mdi-sort-variant',
-      variant: 'text',
-      color: computed(() => (sortMode.value ? 'warning' : 'gray')),
-      class: 'settings-icon-button',
-      permission: 'admin',
-      action: () => {
-        sortMode.value = !sortMode.value
-      },
-      show: computed(() => activeTab.value === 'installed'),
-    },
-    {
-      icon: 'mdi-filter-multiple-outline',
-      variant: 'text',
-      color: computed(() => (isFilterFormEmpty.value ? 'gray' : 'primary')),
-      class: 'settings-icon-button',
-      dataAttr: 'market-filter-btn',
-      permission: 'admin',
-      action: () => {
-        filterMarketPluginDialog.value = true
-      },
-      show: computed(() => activeTab.value === 'market'),
-    },
-    {
-      icon: 'mdi-refresh',
-      variant: 'text',
-      color: 'gray',
-      class: 'settings-icon-button',
-      loading: computed(() => isMarketRefreshing.value),
-      permission: 'admin',
-      action: () => {
-        refreshMarket()
-      },
-      show: computed(() => activeTab.value === 'market'),
-    },
-    {
-      icon: 'mdi-arrow-left',
-      variant: 'text',
-      color: 'gray',
-      class: 'settings-icon-button',
-      permission: 'admin',
-      action: () => {
-        backToMain()
-      },
-      show: computed(() => activeTab.value === 'installed' && !!currentFolder.value),
-    },
-  ],
-})
+// 插件页改为页面内自建工具栏（胶囊标签 + 搜索框 + 三点菜单），
+// 不再注册全局 header 标签，避免顶部出现两套控件。
+void registerHeaderTab
+void pluginTabs
 
 // 插件ID参数
 const pluginId = ref(route.query.id)
@@ -267,8 +204,30 @@ let marketWriterGeneration = 0
 let ratingWriterGeneration = 0
 let statisticWriterGeneration = 0
 
-// 搜索关键字
+// 搜索关键字（页面内工具栏搜索框直接绑定）
 const keyword = ref('')
+
+// 页面内工具栏：三点菜单开关
+const toolbarMenu = ref(false)
+
+// 市场列表按顶部搜索框关键字实时过滤（不改动分页数据源）
+const displayMarketPlugins = computed(() => {
+  const kw = keyword.value.trim().toLowerCase()
+  if (!kw) return displayUninstalledList.value
+  return displayUninstalledList.value.filter(
+    plugin =>
+      normalizeMarketText(plugin.plugin_name).toLowerCase().includes(kw) ||
+      normalizeMarketText(plugin.plugin_desc).toLowerCase().includes(kw),
+  )
+})
+
+// 已安装插件总数（工具栏胶囊计数）
+const installedCount = computed(() => dataList.value.length)
+
+/** 切换插件标签（页面内胶囊标签与 VWindow 共用同一状态）。 */
+function switchTab(tab: string) {
+  activeTab.value = tab
+}
 
 // 每一个插件的动作标识
 const pluginActions: Ref<{ [key: string]: boolean }> = ref({})
@@ -1324,8 +1283,11 @@ function handleRepoUrl(item: Plugin | string | undefined) {
 }
 
 // 监测dataList变化或installedFilter、hasUpdateFilter变化时更新filteredDataList
-watch([dataList, installedFilter, hasUpdateFilter, enabledFilter], () => {
+watch([dataList, installedFilter, hasUpdateFilter, enabledFilter, keyword], () => {
   filteredDataList.value = dataList.value.filter(item => {
+    // 顶部搜索框关键字过滤
+    const kw = keyword.value.trim().toLowerCase()
+    if (kw && !normalizeMarketText(item.plugin_name).toLowerCase().includes(kw)) return false
     if (!installedFilter.value && !hasUpdateFilter.value && !enabledFilter.value) return true
     if (hasUpdateFilter.value && enabledFilter.value) {
       return item.has_update && item.state
@@ -1878,6 +1840,116 @@ function onDragStartPlugin(evt: { oldIndex?: number; item?: HTMLElement }) {
 
 <template>
   <div>
+    <!-- ===== 页面内工具栏：胶囊标签 + 搜索框 + 三点菜单 ===== -->
+    <div class="plugin-toolbar">
+      <div class="plugin-toolbar__tabs">
+        <button
+          type="button"
+          class="plugin-tab"
+          :class="{ 'plugin-tab--active': activeTab === 'installed' }"
+          @click="switchTab('installed')"
+        >
+          我的插件 <span class="plugin-tab__num">{{ installedCount }}</span>
+        </button>
+        <button
+          type="button"
+          class="plugin-tab"
+          :class="{ 'plugin-tab--active': activeTab === 'market' }"
+          @click="switchTab('market')"
+        >
+          插件市场
+        </button>
+      </div>
+
+      <VSpacer />
+
+      <VTextField
+        v-model="keyword"
+        class="plugin-toolbar__search"
+        density="compact"
+        variant="plain"
+        hide-details
+        clearable
+        :placeholder="t('plugin.searchPlugins')"
+      />
+
+      <VMenu v-model="toolbarMenu" location="bottom end">
+        <template #activator="{ props: menuProps }">
+          <button type="button" v-bind="menuProps" class="plugin-toolbar__more" :title="t('common.more')">
+            <VIcon icon="mdi-dots-horizontal" size="18" />
+          </button>
+        </template>
+        <VList density="compact">
+          <!-- 已安装标签的操作 -->
+          <template v-if="activeTab === 'installed'">
+            <VListItem @click="filterInstalledPluginDialog = true">
+              <template #prepend><VIcon icon="mdi-filter-multiple-outline" size="18" /></template>
+              <VListItemTitle>{{ t('common.filter') }}</VListItemTitle>
+            </VListItem>
+            <VListItem @click="sortMode = !sortMode">
+              <template #prepend><VIcon icon="mdi-sort-variant" size="18" /></template>
+              <VListItemTitle>{{ sortMode ? t('common.exit') : t('plugin.sortTitle') }}</VListItemTitle>
+            </VListItem>
+            <VListItem v-if="canAdmin && !currentFolder" @click="showNewFolderDialog">
+              <template #prepend><VIcon icon="mdi-folder-plus-outline" size="18" /></template>
+              <VListItemTitle>{{ t('plugin.newFolder') }}</VListItemTitle>
+            </VListItem>
+            <VListItem v-if="currentFolder" @click="backToMain">
+              <template #prepend><VIcon icon="mdi-arrow-left" size="18" /></template>
+              <VListItemTitle>{{ t('common.back') }}</VListItemTitle>
+            </VListItem>
+          </template>
+          <!-- 市场标签的操作 -->
+          <template v-else>
+            <VListItem @click="filterMarketPluginDialog = true">
+              <template #prepend><VIcon icon="mdi-filter-multiple-outline" size="18" /></template>
+              <VListItemTitle>{{ t('common.filter') }}</VListItemTitle>
+            </VListItem>
+            <VListItem @click="refreshMarket()">
+              <template #prepend><VIcon icon="mdi-refresh" size="18" /></template>
+              <VListItemTitle>{{ t('common.refresh') }}</VListItemTitle>
+            </VListItem>
+            <VListItem v-if="canAdmin" @click="openMarketSettingDialog">
+              <template #prepend><VIcon icon="mdi-store-cog" size="18" /></template>
+              <VListItemTitle>{{ t('dialog.pluginMarketSetting.title') }}</VListItemTitle>
+            </VListItem>
+          </template>
+        </VList>
+      </VMenu>
+    </div>
+
+    <!-- ===== 过滤 chips 行 ===== -->
+    <div class="plugin-filter-chips">
+      <template v-if="activeTab === 'installed'">
+        <button type="button" class="plugin-chip" :class="{ 'plugin-chip--active': !hasUpdateFilter && !enabledFilter }" @click="hasUpdateFilter = false; enabledFilter = false">
+          全部 <span class="plugin-chip__num">{{ installedCount }}</span>
+        </button>
+        <button type="button" class="plugin-chip" :class="{ 'plugin-chip--active': hasUpdateFilter }" @click="toggleHasUpdateInstalledFilter">
+          {{ t('plugin.hasNewVersion') }}
+        </button>
+        <button type="button" class="plugin-chip" :class="{ 'plugin-chip--active': enabledFilter }" @click="toggleEnabledInstalledFilter">
+          {{ t('plugin.running') }}
+        </button>
+      </template>
+      <template v-else>
+        <button type="button" class="plugin-chip" :class="{ 'plugin-chip--active': isFilterFormEmpty }" @click="filterForm.name = ''; filterForm.author = []; filterForm.label = []; filterForm.repo = []">
+          {{ t('common.all') }}
+        </button>
+        <button
+          v-for="label in labelFilterOptions.slice(0, 6)"
+          :key="label"
+          type="button"
+          class="plugin-chip"
+          :class="{ 'plugin-chip--active': filterForm.label.includes(label) }"
+          @click="filterForm.label = filterForm.label.includes(label) ? filterForm.label.filter(l => l !== label) : [...filterForm.label, label]"
+        >
+          {{ label }}
+        </button>
+      </template>
+      <VSpacer />
+      <span class="plugin-filter-chips__stat">{{ installedCount }} 个插件</span>
+    </div>
+
     <!-- 已安装插件过滤下拉菜单 -->
     <Teleport to="body" v-if="filterInstalledPluginDialog">
       <VMenu
@@ -2092,7 +2164,7 @@ function onDragStartPlugin(evt: { oldIndex?: number; item?: HTMLElement }) {
                 :items="mixedSortList"
                 :get-item-key="item => `${item.type}:${item.id}`"
                 :min-item-width="256"
-                :estimated-item-height="180"
+                :estimated-item-height="130"
                 :scroll-to-index="installedScrollToIndex"
               >
                 <template #default="{ item }">
@@ -2153,7 +2225,7 @@ function onDragStartPlugin(evt: { oldIndex?: number; item?: HTMLElement }) {
                 :items="draggableFolderPlugins"
                 :get-item-key="item => item.id"
                 :min-item-width="256"
-                :estimated-item-height="180"
+                :estimated-item-height="130"
               >
                 <template #default="{ item }">
                   <PluginMixedSortCard
@@ -2212,18 +2284,18 @@ function onDragStartPlugin(evt: { oldIndex?: number; item?: HTMLElement }) {
             v-if="isAppMarketLoaded && !(isMarketRefreshing && displayUninstalledList.length === 0)"
             mode="intersect"
             side="end"
-            :items="displayUninstalledList"
+            :items="displayMarketPlugins"
             @load="loadMarketMore"
             class="overflow-visible"
           >
             <template #loading />
             <template #empty />
             <ProgressiveCardGrid
-              v-if="displayUninstalledList.length > 0"
-              :items="displayUninstalledList"
+              v-if="displayMarketPlugins.length > 0"
+              :items="displayMarketPlugins"
               :get-item-key="item => `${item.id}_v${item.plugin_version}`"
               :min-item-width="256"
-              :estimated-item-height="260"
+              :estimated-item-height="130"
             >
               <template #default="{ item }">
                 <PluginAppCard :plugin="item" :count="PluginStatistics[item.id || '0']" @install="pluginInstalled" />
@@ -2241,40 +2313,132 @@ function onDragStartPlugin(evt: { oldIndex?: number; item?: HTMLElement }) {
     </VWindow>
   </div>
 
-  <!-- 插件搜索图标 -->
-  <Teleport to="body" v-if="route.path === '/plugins'">
-    <div v-if="isRefreshed && !appMode && showSearchAction && canAdmin" class="compact-fab-stack">
-      <VFab
-        v-if="showMarketSettingAction"
-        icon="mdi-store-cog"
-        color="warning"
-        variant="tonal"
-        appear
-        class="compact-fab compact-fab--secondary"
-        @click="openMarketSettingDialog"
-      />
-      <VFab
-        v-if="showNewFolderAction"
-        icon="mdi-folder-plus"
-        color="success"
-        variant="tonal"
-        appear
-        class="compact-fab compact-fab--secondary"
-        @click="showNewFolderDialog"
-      />
-      <VFab
-        icon="mdi-magnify"
-        color="primary"
-        appear
-        class="compact-fab compact-fab--primary"
-        @click="openPluginSearchDialog"
-      />
-    </div>
-  </Teleport>
+  <!-- 右下角悬浮按钮组已移除：搜索/新建分组/市场设置入口收进顶部工具栏 -->
 </template>
 
 <style scoped lang="scss">
 /* stylelint-disable selector-pseudo-class-no-unknown */
+
+/* ===== 页面内工具栏 ===== */
+.plugin-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding-block: 10px;
+  padding-inline: 4px;
+}
+
+.plugin-toolbar__tabs {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.plugin-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: rgba(var(--v-theme-on-surface), 0.65);
+  cursor: pointer;
+  font-size: 0.86rem;
+  font-weight: 600;
+  padding-block: 6px;
+  padding-inline: 14px;
+  white-space: nowrap;
+}
+
+.plugin-tab:hover { background: rgba(var(--v-theme-on-surface), 0.06); }
+
+.plugin-tab--active {
+  background: rgba(var(--v-theme-primary), 0.12);
+  color: rgb(var(--v-theme-primary));
+}
+
+.plugin-tab__num { font-size: 0.7rem; opacity: 0.7; }
+
+.plugin-toolbar__search {
+  flex: 0 1 15rem;
+  max-inline-size: 16rem;
+  min-inline-size: 8rem;
+}
+
+.plugin-toolbar__search :deep(.v-field) {
+  border-radius: 999px;
+  background: rgba(var(--v-theme-on-surface), 0.045) !important;
+  box-shadow: none !important;
+}
+
+.plugin-toolbar__search :deep(.v-field__outline),
+.plugin-toolbar__search :deep(.v-field__overlay) { display: none; }
+
+.plugin-toolbar__search :deep(.v-field__input) {
+  min-block-size: 28px;
+  font-size: 0.78rem;
+  padding-block: 0;
+  padding-inline: 14px 10px;
+}
+
+.plugin-toolbar__more {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid rgba(var(--v-theme-on-surface), 0.12);
+  border-radius: 8px;
+  background: rgb(var(--v-theme-surface));
+  color: rgba(var(--v-theme-on-surface), 0.62);
+  cursor: pointer;
+  block-size: 30px;
+  inline-size: 30px;
+}
+
+.plugin-toolbar__more:hover { background: rgba(var(--v-theme-on-surface), 0.06); }
+
+/* ===== 过滤 chips 行 ===== */
+.plugin-filter-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+  padding-block: 6px 12px;
+}
+
+.plugin-chip {
+  border: 1px solid rgba(var(--v-theme-on-surface), 0.12);
+  border-radius: 999px;
+  background: rgb(var(--v-theme-surface));
+  color: rgba(var(--v-theme-on-surface), 0.65);
+  cursor: pointer;
+  font-size: 0.72rem;
+  padding-block: 4px;
+  padding-inline: 11px;
+  white-space: nowrap;
+}
+
+.plugin-chip:hover { background: rgba(var(--v-theme-on-surface), 0.05); }
+
+.plugin-chip--active {
+  border-color: rgba(var(--v-theme-primary), 0.3);
+  background: rgba(var(--v-theme-primary), 0.09);
+  color: rgb(var(--v-theme-primary));
+  font-weight: 600;
+}
+
+.plugin-chip__num { opacity: 0.65; }
+
+.plugin-filter-chips__stat {
+  color: rgba(var(--v-theme-on-surface), 0.45);
+  font-size: 0.72rem;
+  white-space: nowrap;
+}
+
+/* 卡片样式由 PluginCard / PluginAppCard 自身维护（横向分栏卡片） */
+:deep(.plugin-card) {
+  border: 1px solid rgba(var(--v-theme-on-surface), 0.12);
+}
 
 @media (width < 960px) {
   // 弹出菜单使用紧凑录入行，避免叠加全局移动表单高度与列表项纵向留白。
