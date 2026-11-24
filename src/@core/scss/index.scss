@@ -41,4 +41,6 @@ p {
 svg.iconify {
   block-size: 1em;
   inline-size: 1em;
+  /* 图标填充始终跟随文字色，避免深色主题重绘时被默认填充色污染成绿色 */
+  fill: currentColor;
 }

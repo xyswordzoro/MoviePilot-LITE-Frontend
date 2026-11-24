@@ -394,11 +394,12 @@ watch(
   background-color: #9c27b0;
 }
 
-:global(.v-theme--dark) .spec-resolution {
+/* 深色主题下规格标签着色；用 data-theme 属性 + :deep 避免 :global 编译成裸 .v-theme--dark 污染全局 */
+:deep(html[data-theme='dark'] .spec-resolution) {
   color: #e8b04a !important;
 }
 
-:global(.v-theme--dark) .spec-subtitle {
+:deep(html[data-theme='dark'] .spec-subtitle) {
   color: #63c987 !important;
 }
 </style>
