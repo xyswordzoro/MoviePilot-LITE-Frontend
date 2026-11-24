@@ -2012,6 +2012,7 @@ export default {
         mediaserver: '媒體服務器',
         none: '無壁紙',
         customize: '自定義',
+        pure: '純淨漸層',
       },
       mb: 'MB',
       hour: '小時',

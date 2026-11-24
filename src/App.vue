@@ -256,6 +256,10 @@ const shouldLoadBackgroundImages = computed(
   () => isLoginWallpaperRoute.value || (Boolean(isLogin.value) && isBackdropTheme.value),
 )
 const activeBackgroundImage = computed(() => backgroundImages.value[activeImageIndex.value] ?? '')
+// 纯净壁纸（亮色版）：减弱压暗遮罩以保持明亮观感；暗色版沿用原遮罩
+const isPureWallpaper = computed(
+  () => activeBackgroundImage.value.includes('wallpaper-pure') && !activeBackgroundImage.value.includes('wallpaper-pure-dark'),
+)
 const renderedBackgroundLayers = computed(() => backgroundLayers.value)
 const getOpticalBackgroundImage = (imageUrl: string) => imageUrl
 const getPreparedBackgroundImage = (imageUrl: string) => backgroundDisplayImages.value[imageUrl] ?? imageUrl
@@ -658,9 +662,13 @@ async function fetchBackgroundImages() {
   const controller = new AbortController()
   backgroundRequestController = controller
   try {
-    return await api.get<string[], string[]>(`/login/wallpapers`, {
+    const images = await api.get<string[], string[]>(`/login/wallpapers`, {
       signal: controller.signal,
     })
+    // 纯净壁纸：主题切到深色时自动使用配套的暗色渐变版本
+    return images.map(url =>
+      url.includes('wallpaper-pure') && globalTheme.current.value.dark ? '/wallpaper-pure-dark.jpg' : url,
+    )
   } finally {
     if (backgroundRequestController === controller) backgroundRequestController = null
   }
@@ -1167,6 +1175,7 @@ onUnmounted(() => {
         'is-glass-theme': shouldUseGlassBackgroundTreatment,
         'is-transparent-glass-lightweight':
           shouldUseTransparentBackgroundTreatment && transparencyGlassQuality === 'lightweight',
+        'is-pure-wallpaper': isPureWallpaper,
       }"
     >
       <div
@@ -1294,6 +1303,11 @@ onUnmounted(() => {
   inset: 0;
   object-fit: cover;
   pointer-events: none;
+}
+
+/* 纯净壁纸：几乎不压暗，保持参考图般的明亮通透 */
+.background-container.is-pure-wallpaper .background-image::after {
+  background: linear-gradient(rgba(255, 255, 255, 0.04) 0%, rgba(255, 255, 255, 0.08) 100%);
 }
 
 .background-container.is-transparent-theme .background-image.active {

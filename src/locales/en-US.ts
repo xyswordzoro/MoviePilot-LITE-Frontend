@@ -2040,6 +2040,7 @@ export default {
         mediaserver: 'Media Server',
         none: 'No Wallpaper',
         customize: 'Customize',
+        pure: 'Clean Gradient',
       },
       mb: 'MB',
       hour: 'hour',

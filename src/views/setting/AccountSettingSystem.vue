@@ -389,6 +389,7 @@ const wallpaperItems = [
   { title: t('setting.system.wallpaperItems.bing'), value: 'bing' },
   { title: t('setting.system.wallpaperItems.mediaserver'), value: 'mediaserver' },
   { title: t('setting.system.wallpaperItems.customize'), value: 'customize' },
+  { title: t('setting.system.wallpaperItems.pure'), value: 'pure' },
   { title: t('setting.system.wallpaperItems.none'), value: '' },
 ]
 

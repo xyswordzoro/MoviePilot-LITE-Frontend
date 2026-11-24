@@ -2013,6 +2013,7 @@ export default {
         mediaserver: '媒体服务器',
         none: '无壁纸',
         customize: '自定义',
+        pure: '纯净渐变',
       },
       mb: 'MB',
       hour: '小时',
