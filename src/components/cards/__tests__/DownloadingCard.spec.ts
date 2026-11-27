@@ -50,19 +50,25 @@ function actionButtons(container: Element) {
   return { deleteButton: buttons[1]!, toggleButton: buttons[0]! }
 }
 
+/** 读取进度条填充宽度，用于验证百分比渲染。 */
+function barWidth(container: Element) {
+  return (container.querySelector('.downloading-card__bar > i') as HTMLElement | null)?.style.width ?? null
+}
+
 beforeEach(() => {
   vi.spyOn(console, 'error').mockImplementation(() => {})
 })
 
 describe('DownloadingCard display and pause state', () => {
-  it('renders task metadata, progress, speed and the current download state', async () => {
+  it('renders task metadata, torrent title, state, percentage and progress bar', async () => {
     const { container } = await renderCard()
 
     expect(screen.getByText(/测试媒体/)).toBeInTheDocument()
     expect(screen.getByText(/S01 E02/)).toBeInTheDocument()
     expect(screen.getByText('下载任务标题')).toBeInTheDocument()
-    expect(screen.getByText(/1 小时/)).toBeInTheDocument()
-    expect(container.querySelector('.v-card-text .v-progress-linear')).toBeInTheDocument()
+    expect(container.querySelector('.downloading-card__progress')).toHaveTextContent('40%')
+    expect(barWidth(container)).toBe('40%')
+    expect(container.querySelector('.downloading-card__dot.is-downloading')).toBeInTheDocument()
   })
 
   it('falls back to the task name and season string when media recognition is incomplete', async () => {
@@ -76,12 +82,14 @@ describe('DownloadingCard display and pause state', () => {
       }),
     )
 
-    expect(screen.getByText(/未识别任务/)).toBeInTheDocument()
+    // 标题与无海报占位都会展示任务名，使用 getAllByText 规避重复匹配
+    expect(screen.getAllByText(/未识别任务/).length).toBeGreaterThan(0)
     expect(screen.getByText(/S03E04/)).toBeInTheDocument()
-    expect(container.querySelector('.v-card-text .v-progress-linear')).not.toBeInTheDocument()
+    expect(container.querySelector('.downloading-card__progress')).toHaveTextContent('0%')
+    expect(barWidth(container)).toBe('0%')
   })
 
-  it('normalizes media types, progress bounds, speeds and missing metadata', async () => {
+  it('normalizes media types, progress bounds and missing metadata', async () => {
     const { container, rerender } = await renderCard(
       downloading({
         dlspeed: ' 3 MiB/s ',
@@ -95,9 +103,7 @@ describe('DownloadingCard display and pause state', () => {
 
     expect(container.querySelector('.downloading-card__chips')).toHaveTextContent('电影')
     expect(container.querySelector('.downloading-card__progress')).toHaveTextContent('100%')
-    expect(container.querySelector('.downloading-card__progress')).toHaveTextContent('--')
-    expect(container.querySelector('.downloading-card__speeds')).toHaveTextContent('3 MiB/s')
-    expect(container.querySelector('.downloading-card__speeds')).toHaveTextContent('0 B/s')
+    expect(barWidth(container)).toBe('100%')
     expect(container.querySelector('.downloading-card__chips')).toHaveTextContent('0.00 B')
 
     for (const [type, label] of [
@@ -111,13 +117,12 @@ describe('DownloadingCard display and pause state', () => {
         info: downloading({ media: { title: `${type}标题`, type }, progress: -1 }),
       })
       expect(container.querySelector('.downloading-card__chips')).toHaveTextContent(label)
-      expect(container.querySelector('.downloading-card__progress')).not.toBeInTheDocument()
+      expect(barWidth(container)).toBe('0%')
     }
 
     await rerender({
       downloaderName: 'qb-main',
       info: downloading({
-        dlspeed: undefined,
         media: { title: '无类型电影' },
         progress: Number.NaN,
         season_episode: undefined,
@@ -125,8 +130,7 @@ describe('DownloadingCard display and pause state', () => {
       }),
     })
     expect(container.querySelector('.downloading-card__chips')).toHaveTextContent('电影')
-    expect(container.querySelector('.downloading-card__speeds')).toHaveTextContent('0 B/s')
-    expect(container.querySelector('.downloading-card__speeds')).toHaveTextContent('1 MiB/s')
+    expect(barWidth(container)).toBe('0%')
 
     await rerender({
       downloaderName: 'qb-main',
@@ -137,18 +141,17 @@ describe('DownloadingCard display and pause state', () => {
 
     await rerender({ downloaderName: '', info: undefined })
     expect(container.querySelector('.downloading-card__title')).toHaveTextContent('未知')
-    expect(container.querySelectorAll('.downloading-card__chips .v-chip')).toHaveLength(1)
+    // 未知任务只保留大小与下载器两个胶囊
+    expect(container.querySelectorAll('.downloading-card__chips .v-chip')).toHaveLength(2)
   })
 
-  it('keeps torrent size visible while resolving explicit site names and tracker hostnames', async () => {
+  it('shows size, site and downloader chips while resolving tracker hostnames', async () => {
     const { container, rerender } = await renderCard(downloading({ site_name: '  M-Team  ' }))
 
-    const heading = container.querySelector('.downloading-card__heading')!
     const chipContainer = container.querySelector('.downloading-card__chips')!
     const chips = [...chipContainer.querySelectorAll('.v-chip')]
 
-    expect(heading.nextElementSibling).toBe(chipContainer)
-    expect(chips.map(chip => chip.textContent?.trim())).toEqual(['电视剧', '1.00 KB', 'M-Team'])
+    expect(chips.map(chip => chip.textContent?.trim())).toEqual(['电视剧', '1.00 KB', 'M-Team', 'qb-main'])
     expect(chips.every(chip => !chip.classList.contains('text-primary'))).toBe(true)
 
     await rerender({
@@ -170,18 +173,20 @@ describe('DownloadingCard display and pause state', () => {
     expect(container).not.toHaveTextContent('secret')
   })
 
-  it('only renders a centered cover image when a poster is available', async () => {
+  it('renders a cover image when available and a gradient placeholder otherwise', async () => {
     const { container, rerender } = await renderCard()
 
     expect(container.querySelector('.downloading-card__image')).toBeInTheDocument()
+    expect(container.querySelector('.downloading-card__poster-name')).not.toBeInTheDocument()
 
     await rerender({
       downloaderName: 'qb-main',
-      info: downloading({ media: { backdrop: 'https://images.example.com/backdrop.jpg' } }),
+      info: downloading({ media: { backdrop: 'https://images.example.com/backdrop.jpg', title: '占位媒体' } }),
     })
 
     expect(container.querySelector('.downloading-card')).toHaveClass('downloading-card--no-image')
     expect(container.querySelector('.downloading-card__image')).not.toBeInTheDocument()
+    expect(container.querySelector('.downloading-card__poster-name')).toHaveTextContent('占位媒体')
   })
 
   it('hides a failed poster and retries when the task receives a new poster', async () => {

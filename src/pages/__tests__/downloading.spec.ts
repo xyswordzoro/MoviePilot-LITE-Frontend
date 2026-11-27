@@ -63,7 +63,6 @@ function mockApi() {
   mocks.apiGet.mockImplementation(async (path: string) => {
     if (path === 'download/') return tasks
     if (path === 'download/clients') return [{ name: 'qb-main', type: 'qbittorrent' }]
-    if (path === 'dashboard/downloader') return { download_speed: 0, upload_speed: 0, free_space: 1_000_000 }
     return null
   })
 }
@@ -75,28 +74,25 @@ describe('下载管理页', () => {
     mockApi()
   })
 
-  it('按状态统计任务数量并渲染全部任务', async () => {
+  it('默认展示全部任务并显示任务总数', async () => {
     await renderPage()
 
     await waitFor(() => expect(document.querySelectorAll('.card-stub')).toHaveLength(3))
-    const tabsText = document.querySelector('.downloading-page__bar')?.textContent ?? ''
-    expect(tabsText).toContain('全部')
-    expect(tabsText).toContain('暂停')
-    expect(tabsText).toContain('做种中')
-    expect(tabsText).toContain('下载中')
+    expect(document.querySelector('.downloading-page__count')?.textContent).toContain('共 3 个任务')
+    // 状态胶囊栏已移除
+    expect(document.querySelector('.downloading-page__bar')).not.toBeInTheDocument()
   })
 
-  it('点击状态标签后只显示对应状态的任务', async () => {
+  it('按关键字过滤任务', async () => {
     await renderPage()
     await waitFor(() => expect(document.querySelectorAll('.card-stub')).toHaveLength(3))
 
-    const chips = Array.from(document.querySelectorAll('.v-chip')) as HTMLElement[]
-    const pausedChip = chips.find(chip => chip.textContent?.includes('暂停'))
-    expect(pausedChip).toBeTruthy()
-    await fireEvent.click(pausedChip as HTMLElement)
+    const search = document.querySelector('.downloading-page__search input') as HTMLInputElement
+    expect(search).toBeTruthy()
+    await fireEvent.input(search, { target: { value: '做种' } })
 
     await waitFor(() => expect(document.querySelectorAll('.card-stub')).toHaveLength(1))
-    expect(document.querySelector('.card-name')?.textContent).toBe('暂停任务')
+    expect(document.querySelector('.card-name')?.textContent).toBe('做种任务')
   })
 
   it('开启「仅 MOVIEPILOT」后按本系统标签重新请求', async () => {
@@ -104,7 +100,7 @@ describe('下载管理页', () => {
     await waitFor(() => expect(mocks.apiGet).toHaveBeenCalled())
 
     // 菜单内容懒渲染，先打开「更多」菜单再操作开关
-    const activator = document.querySelector('.downloading-page__bar .v-btn') as HTMLElement | null
+    const activator = document.querySelector('.downloading-page__more') as HTMLElement | null
     expect(activator).toBeTruthy()
     await fireEvent.click(activator as HTMLElement)
     await waitFor(() => expect(document.querySelectorAll('input[type="checkbox"]').length).toBeGreaterThan(0))

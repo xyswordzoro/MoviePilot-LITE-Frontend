@@ -30,11 +30,9 @@ const REFRESH_MS = 5000
 
 const tasks = ref<TaskInfo[]>([])
 const downloaders = ref<DownloaderConf[]>([])
-const stats = ref<{ download_speed: number; upload_speed: number; free_space: number } | null>(null)
 const loaded = ref(false)
 const stamp = ref('')
 
-const stateFilter = ref<StateKey>('all')
 const keyword = ref('')
 const downloaderFilter = ref<string>('')
 const sortBy = ref<'progress' | 'size' | 'speed' | 'name'>('progress')
@@ -66,7 +64,7 @@ function parseSpeed(text?: string): number {
   return Number(matched[1]) * (scale[(matched[2] || '').toUpperCase()] ?? 1)
 }
 
-/** 速率文本补齐每秒单位。 */
+/** 速率文本补齐每秒单位，用于任务详情。 */
 function formatSpeed(value?: string | number): string {
   if (typeof value === 'number') return `${formatFileSize(value)}/s`
   const text = String(value || '0 B').trim()
@@ -94,14 +92,6 @@ function stateLabel(task: TaskInfo): string {
   return t(`downloading.${map[key]}`)
 }
 
-const stateTabs = computed(() => [
-  { key: 'all' as StateKey, label: t('downloading.tabAll') },
-  { key: 'downloading' as StateKey, label: t('downloading.tabDownloading') },
-  { key: 'paused' as StateKey, label: t('downloading.tabPaused') },
-  { key: 'seeding' as StateKey, label: t('downloading.tabSeeding') },
-  { key: 'done' as StateKey, label: t('downloading.tabDone') },
-])
-
 /** 管理员看全部任务，普通用户只看自己的。 */
 const scopedTasks = computed(() => {
   if (userStore.superUser) return tasks.value
@@ -109,24 +99,9 @@ const scopedTasks = computed(() => {
   return tasks.value.filter(item => item.userid === name || item.username === name)
 })
 
-const counts = computed<Record<StateKey, number>>(() => {
-  const result: Record<StateKey, number> = {
-    all: scopedTasks.value.length,
-    downloading: 0,
-    paused: 0,
-    seeding: 0,
-    done: 0,
-  }
-  scopedTasks.value.forEach(item => {
-    result[bucketOf(item)] += 1
-  })
-  return result
-})
-
 const visibleTasks = computed(() => {
   const query = keyword.value.trim().toLowerCase()
   const list = scopedTasks.value.filter(item => {
-    if (stateFilter.value !== 'all' && bucketOf(item) !== stateFilter.value) return false
     if (downloaderFilter.value && item.downloader !== downloaderFilter.value) return false
     if (!query) return true
     const haystack = [item.title, item.name, item.site_name, item.hash, item.downloader]
@@ -174,14 +149,10 @@ const busyWithDialog = computed(() => Boolean(detailTask.value || deleteTarget.v
 async function fetchTasks(force = false) {
   if (!force && !autoRefresh.value) return
   try {
-    const [list, online] = await Promise.all([
-      api.get('download/', {
-        params: { status: 'all', include_all_tags: onlyTag.value ? 'false' : 'true' },
-      }) as unknown as Promise<TaskInfo[]>,
-      api.get('dashboard/downloader') as unknown as Promise<typeof stats.value>,
-    ])
+    const list = (await api.get('download/', {
+      params: { status: 'all', include_all_tags: onlyTag.value ? 'false' : 'true' },
+    })) as unknown as TaskInfo[]
     tasks.value = Array.isArray(list) ? list : []
-    stats.value = online || null
     stamp.value = new Date().toLocaleTimeString('zh-CN', { hour12: false })
   } catch (error) {
     console.error(error)
@@ -213,21 +184,6 @@ function stopPolling() {
   if (timer) {
     clearInterval(timer)
     timer = undefined
-  }
-}
-
-/** 继续或暂停任务。 */
-async function toggleTask(task: TaskInfo) {
-  if (pending.value) return
-  pending.value = true
-  const action = String(task.state || '').toLowerCase() === 'downloading' ? 'stop' : 'start'
-  try {
-    await api.get(`download/${action}/${task.hash}`, { params: { name: task.downloader } })
-    await fetchTasks(true)
-  } catch (error) {
-    console.error(error)
-  } finally {
-    pending.value = false
   }
 }
 
@@ -341,72 +297,91 @@ onDeactivated(stopPolling)
 </script>
 
 <template>
-  <div class="downloading-page">
-    <!-- 顶栏：标题 + 状态胶囊 + 实时统计 + 搜索 + 更多 -->
-    <div class="downloading-page__bar">
-      <span class="text-h6 me-1">{{ t('downloading.manageTitle') }}</span>
-      <VChip
-        v-for="tab in stateTabs"
-        :key="tab.key"
-        :color="stateFilter === tab.key ? 'primary' : undefined"
-        :variant="stateFilter === tab.key ? 'flat' : 'text'"
-        size="small"
-        class="me-1"
-        @click="stateFilter = tab.key"
-      >
-        {{ tab.label }}
-        <span class="ms-1 text-caption">{{ counts[tab.key] }}</span>
-      </VChip>
+  <VCard class="downloading-page">
+    <!-- 顶栏：标题 + 计数 + 胶囊搜索 + 批量/更多，与媒体整理保持一致 -->
+    <div class="downloading-page__toolbar">
+      <div class="downloading-page__heading">
+        <span class="downloading-page__title">{{ t('downloading.manageTitle') }}</span>
+        <span v-if="loaded" class="downloading-page__count">
+          {{ t('downloading.totalTasks', { count: scopedTasks.length }) }}
+        </span>
+      </div>
 
-      <VSpacer />
+      <div class="downloading-page__actions">
+        <VTextField
+          v-model="keyword"
+          class="downloading-page__search"
+          density="compact"
+          variant="solo-filled"
+          single-line
+          hide-details
+          flat
+          rounded="pill"
+          clearable
+          prepend-inner-icon="mdi-magnify"
+          :placeholder="t('downloading.searchPlaceholder')"
+          :aria-label="t('downloading.searchPlaceholder')"
+        />
 
-      <span class="text-caption text-medium-emphasis text-no-wrap">
-        ↓ {{ formatSpeed(stats?.download_speed ?? 0) }} ↑ {{ formatSpeed(stats?.upload_speed ?? 0) }} 剩余
-        {{ formatFileSize(stats?.free_space ?? 0) }}
-      </span>
+        <VTooltip :text="batch ? t('downloading.exitBatch') : t('downloading.batchMode')" location="bottom">
+          <template #activator="{ props }">
+            <VBtn
+              v-bind="props"
+              class="downloading-page__tool-btn"
+              :variant="batch ? 'tonal' : 'outlined'"
+              :color="batch ? 'primary' : undefined"
+              :icon="batch ? 'mdi-checkbox-multiple-marked-outline' : 'mdi-checkbox-multiple-blank-outline'"
+              size="small"
+              @click="batch = !batch"
+            />
+          </template>
+        </VTooltip>
 
-      <VTextField
-        v-model="keyword"
-        density="compact"
-        variant="solo-filled"
-        hide-details
-        single-line
-        :placeholder="t('downloading.searchPlaceholder')"
-        prepend-inner-icon="mdi-magnify"
-        class="downloading-page__search"
-      />
-
-      <VMenu :close-on-content-click="false" location="bottom end">
-        <template #activator="{ props }">
-          <VBtn v-bind="props" icon="mdi-dots-horizontal" variant="text" size="small" />
-        </template>
-        <VCard class="pa-3" min-width="248">
-          <div class="text-caption text-medium-emphasis mb-1">{{ t('downloading.downloaderLabel') }}</div>
-          <VSelect v-model="downloaderFilter" :items="downloaderOptions" density="compact" hide-details class="mb-2" />
-          <div class="text-caption text-medium-emphasis mb-1">{{ t('downloading.sortLabel') }}</div>
-          <VSelect v-model="sortBy" :items="sortOptions" density="compact" hide-details class="mb-2" />
-          <VDivider class="my-2" />
-          <div class="d-flex align-center justify-space-between">
-            <span class="text-caption">{{ t('downloading.onlyTag') }}</span>
-            <VSwitch v-model="onlyTag" density="compact" hide-details color="primary" />
-          </div>
-          <div class="d-flex align-center justify-space-between">
-            <span class="text-caption">{{ t('downloading.autoRefresh') }}</span>
-            <VSwitch v-model="autoRefresh" density="compact" hide-details color="primary" />
-          </div>
-          <VBtn block variant="tonal" class="mt-2" @click="batch = !batch">
-            {{ batch ? t('downloading.exitBatch') : t('downloading.batchMode') }}
-          </VBtn>
-          <div class="text-caption text-medium-emphasis text-right mt-2">
-            {{ t('downloading.updatedAt') }} {{ stamp || '--' }}
-          </div>
-        </VCard>
-      </VMenu>
+        <VTooltip :text="t('downloading.moreActions')" location="bottom">
+          <template #activator="{ props }">
+            <VBtn
+              v-bind="props"
+              class="downloading-page__more"
+              variant="outlined"
+              icon="mdi-dots-horizontal"
+              size="small"
+            />
+          </template>
+        </VTooltip>
+        <VMenu activator=".downloading-page__more" :close-on-content-click="false" location="bottom end">
+          <VCard class="pa-3" min-width="248">
+            <div class="text-caption text-medium-emphasis mb-1">{{ t('downloading.downloaderLabel') }}</div>
+            <VSelect
+              v-model="downloaderFilter"
+              :items="downloaderOptions"
+              density="compact"
+              hide-details
+              class="mb-2"
+            />
+            <div class="text-caption text-medium-emphasis mb-1">{{ t('downloading.sortLabel') }}</div>
+            <VSelect v-model="sortBy" :items="sortOptions" density="compact" hide-details class="mb-2" />
+            <VDivider class="my-2" />
+            <div class="d-flex align-center justify-space-between">
+              <span class="text-caption">{{ t('downloading.onlyTag') }}</span>
+              <VSwitch v-model="onlyTag" density="compact" hide-details color="primary" />
+            </div>
+            <div class="d-flex align-center justify-space-between">
+              <span class="text-caption">{{ t('downloading.autoRefresh') }}</span>
+              <VSwitch v-model="autoRefresh" density="compact" hide-details color="primary" />
+            </div>
+            <div class="text-caption text-medium-emphasis text-right mt-2">
+              {{ t('downloading.updatedAt') }} {{ stamp || '--' }}
+            </div>
+          </VCard>
+        </VMenu>
+      </div>
     </div>
 
     <!-- 批量操作条：仅在批量模式出现 -->
     <div v-if="batch" class="downloading-page__bulk">
-      <span class="text-caption text-medium-emphasis">{{ t('downloading.selectedCount', { count: selectedCount }) }}</span>
+      <span class="text-caption text-medium-emphasis">{{
+        t('downloading.selectedCount', { count: selectedCount })
+      }}</span>
       <VBtn size="small" variant="tonal" :disabled="!selectedCount" @click="bulkAction('start')">
         {{ t('downloading.resumeSelected') }}
       </VBtn>
@@ -419,11 +394,11 @@ onDeactivated(stopPolling)
       <VBtn size="small" variant="text" @click="selectAllVisible">{{ t('downloading.selectAll') }}</VBtn>
     </div>
 
-    <template v-if="groups.length > 0">
-      <div v-for="group in groups" :key="group.name" class="mb-4">
+    <div v-if="groups.length > 0" class="downloading-page__list">
+      <div v-for="group in groups" :key="group.name">
         <div v-if="groups.length > 1" class="downloading-page__group">
-          <span class="font-weight-medium">{{ group.name }}</span>
-          <VChip size="x-small" variant="tonal" class="ms-2">{{ group.tasks.length }}</VChip>
+          <span class="downloading-page__group-name">{{ group.name }}</span>
+          <VChip size="x-small" variant="tonal">{{ group.tasks.length }}</VChip>
         </div>
         <div class="downloading-page__grid">
           <div
@@ -433,27 +408,28 @@ onDeactivated(stopPolling)
             :class="{ 'downloading-page__cell--selected': selected[task.hash || ''] }"
             @click="onCardClick($event, task)"
           >
-            <div v-if="batch" class="downloading-page__check">
-              <VCheckboxBtn
-                :model-value="Boolean(selected[task.hash || ''])"
-                density="compact"
-                hide-details
-                @click.stop="toggleSelect(task.hash)"
-              />
-            </div>
+            <VCheckboxBtn
+              v-if="batch"
+              class="downloading-page__check"
+              :model-value="Boolean(selected[task.hash || ''])"
+              density="compact"
+              hide-details
+              @click.stop="toggleSelect(task.hash)"
+            />
             <DownloadingCard :info="task" :downloader-name="task.downloader" delegate-delete @delete="askDelete" />
           </div>
         </div>
       </div>
-    </template>
+    </div>
 
     <NoDataFound
       v-else-if="loaded"
+      class="downloading-page__empty"
       error-code="404"
       :error-title="t('downloading.noTask')"
       :error-description="t('downloading.noTaskDescription')"
     />
-    <LoadingBanner v-else class="mt-12" />
+    <LoadingBanner v-else class="downloading-page__empty" />
 
     <!-- 任务详情 -->
     <VDialog :model-value="Boolean(detailTask)" max-width="560" @update:model-value="detailTask = null">
@@ -480,9 +456,13 @@ onDeactivated(stopPolling)
             <span class="text-medium-emphasis">{{ t('downloading.fieldSize') }}</span>
             <span>{{ formatFileSize(detailTask.size || 0) }}</span>
             <span class="text-medium-emphasis">{{ t('downloading.fieldSavePath') }}</span>
-            <span class="text-wrap"><code>{{ detailTask.save_path || '--' }}</code></span>
+            <span class="text-wrap"
+              ><code>{{ detailTask.save_path || '--' }}</code></span
+            >
             <span class="text-medium-emphasis">{{ t('downloading.fieldContentPath') }}</span>
-            <span class="text-wrap"><code>{{ detailTask.content_path || '--' }}</code></span>
+            <span class="text-wrap"
+              ><code>{{ detailTask.content_path || '--' }}</code></span
+            >
             <span class="text-medium-emphasis">{{ t('downloading.fieldSpeed') }}</span>
             <span>↓ {{ formatSpeed(detailTask.dlspeed) }} ↑ {{ formatSpeed(detailTask.upspeed) }}</span>
             <span class="text-medium-emphasis">{{ t('downloading.fieldLimits') }}</span>
@@ -495,7 +475,9 @@ onDeactivated(stopPolling)
             <span class="text-medium-emphasis">{{ t('downloading.fieldTags') }}</span>
             <span>{{ detailTask.tags || '--' }}</span>
             <span class="text-medium-emphasis">Hash</span>
-            <span class="text-wrap"><code>{{ detailTask.hash }}</code></span>
+            <span class="text-wrap"
+              ><code>{{ detailTask.hash }}</code></span
+            >
             <span class="text-medium-emphasis">Tracker</span>
             <span class="text-wrap">
               <template v-if="detailTask.trackers?.length">
@@ -527,21 +509,86 @@ onDeactivated(stopPolling)
         </div>
       </VCard>
     </VDialog>
-  </div>
+  </VCard>
 </template>
 
 <style scoped>
-.downloading-page__bar {
+.downloading-page {
+  overflow: hidden;
+  border: none;
+  border-radius: 14px;
+  background: transparent;
+}
+
+.downloading-page__toolbar {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-  padding-bottom: 8px;
+  gap: 16px;
+  padding: 11px 14px 11px 18px;
+  border-block-end: 1px solid rgba(var(--v-theme-on-surface), 0.07);
+}
+
+.downloading-page__heading {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: baseline;
+  gap: 9px;
+  min-inline-size: 0;
+}
+
+.downloading-page__title {
+  color: rgba(var(--v-theme-on-surface), 0.92);
+  font-size: 16px;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.downloading-page__count {
+  color: rgba(var(--v-theme-on-surface), 0.4);
+  font-size: 10.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.downloading-page__actions {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  min-inline-size: 0;
 }
 
 .downloading-page__search {
-  max-width: 200px;
-  min-width: 140px;
+  flex: 0 1 330px;
+  min-inline-size: 180px;
+  max-inline-size: 330px;
+}
+
+.downloading-page__search :deep(.v-field) {
+  background: rgba(var(--v-theme-on-surface), 0.045);
+  border-radius: 999px;
+  min-block-size: 36px;
+}
+
+.downloading-page__search :deep(.v-field__input) {
+  font-size: 12px;
+  min-block-size: 36px;
+  padding-block: 0;
+}
+
+.downloading-page__search :deep(.v-field__prepend-inner),
+.downloading-page__search :deep(.v-field__append-inner) {
+  align-items: center;
+  padding-block-start: 0;
+}
+
+.downloading-page__tool-btn.v-btn,
+.downloading-page__more.v-btn {
+  flex: 0 0 auto;
+  border-color: rgba(var(--v-theme-on-surface), 0.12);
 }
 
 .downloading-page__bulk {
@@ -549,36 +596,58 @@ onDeactivated(stopPolling)
   align-items: center;
   flex-wrap: wrap;
   gap: 8px;
-  padding-bottom: 10px;
+  padding: 8px 16px;
+  border-block-end: 1px solid rgba(var(--v-theme-on-surface), 0.05);
+}
+
+.downloading-page__list {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 14px 16px;
 }
 
 .downloading-page__group {
   display: flex;
   align-items: center;
+  gap: 8px;
   margin-bottom: 8px;
+}
+
+.downloading-page__group-name {
+  color: rgba(var(--v-theme-on-surface), 0.62);
+  font-size: 11.5px;
+  font-weight: 700;
 }
 
 .downloading-page__grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
   gap: 10px;
 }
 
 .downloading-page__cell {
   position: relative;
+  min-inline-size: 0;
   cursor: pointer;
 }
 
-.downloading-page__cell--selected :deep(.v-card) {
-  outline: 2px solid rgb(var(--v-theme-primary));
-  outline-offset: -2px;
+.downloading-page__cell--selected :deep(.downloading-card) {
+  border-color: rgba(var(--v-theme-primary), 0.45);
+  background: rgba(var(--v-theme-primary), 0.05);
 }
 
 .downloading-page__check {
   position: absolute;
-  top: 2px;
-  left: 2px;
+  inset-block-start: 6px;
+  inset-inline-start: 6px;
   z-index: 2;
+  border-radius: 6px;
+  background: rgba(var(--v-theme-surface), 0.9);
+}
+
+.downloading-page__empty {
+  margin: 40px 16px;
 }
 
 .downloading-page__kv {

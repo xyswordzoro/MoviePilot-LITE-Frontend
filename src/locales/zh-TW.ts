@@ -1269,6 +1269,8 @@ export default {
     noTask: '沒有任務',
     noTaskDescription: '正在下載的任務將會顯示在這裡。',
     manageTitle: '下載管理',
+    totalTasks: '共 {count} 個任務',
+    moreActions: '更多操作',
     tabAll: '全部',
     tabDownloading: '下載中',
     tabPaused: '暫停',

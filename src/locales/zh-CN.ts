@@ -1271,6 +1271,8 @@ export default {
     noTask: '没有任务',
     noTaskDescription: '正在下载的任务将会显示在这里。',
     manageTitle: '下载管理',
+    totalTasks: '共 {count} 个任务',
+    moreActions: '更多操作',
     tabAll: '全部',
     tabDownloading: '下载中',
     tabPaused: '暂停',
