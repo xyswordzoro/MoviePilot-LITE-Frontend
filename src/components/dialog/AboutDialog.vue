@@ -552,6 +552,23 @@ onBeforeUnmount(() => {
                     </dd>
                   </div>
                 </div>
+                <div>
+                  <div class="max-w-6xl py-4 sm:grid sm:grid-cols-3 sm:gap-4">
+                    <dt class="block text-sm font-bold">{{ t('setting.about.project') }}</dt>
+                    <dd class="flex text-sm sm:col-span-2 sm:mt-0">
+                      <span class="flex-grow break-all">
+                        <a
+                          href="https://github.com/xyswordzoro/MoviePilot-LITE"
+                          target="_blank"
+                          rel="noreferrer"
+                          class="text-indigo-500 transition duration-300 hover:underline"
+                        >
+                          https://github.com/xyswordzoro/MoviePilot-LITE
+                        </a>
+                      </span>
+                    </dd>
+                  </div>
+                </div>
               </dl>
             </div>
           </div>

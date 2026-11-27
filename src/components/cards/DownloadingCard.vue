@@ -14,7 +14,14 @@ interface DownloadingCardInfo extends DownloadingInfo {
 const props = defineProps({
   info: Object as PropType<DownloadingCardInfo>,
   downloaderName: String,
+  // 交由外层处理删除（外层需要提供「仅移除任务 / 连文件一起删」的选择）
+  delegateDelete: {
+    type: Boolean,
+    default: false,
+  },
 })
+
+const emit = defineEmits<{ (e: 'delete', info: DownloadingCardInfo): void }>()
 
 const { t } = useI18n()
 
@@ -129,6 +136,12 @@ async function toggleDownload() {
 /** 删除当前下载任务，并仅在业务请求成功后隐藏卡片。 */
 async function deleteDownload() {
   if (pendingAction.value) return
+
+  if (props.delegateDelete) {
+    // 外层负责确认删除范围并调用接口
+    if (props.info) emit('delete', props.info)
+    return
+  }
 
   pendingAction.value = 'delete'
   try {

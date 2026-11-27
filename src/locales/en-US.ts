@@ -1765,6 +1765,7 @@ export default {
       documentation: 'Documentation',
       feedback: 'Feedback',
       channel: 'Release Channel',
+      project: 'Project Address',
       versions: 'Software Versions',
       latestVersion: 'Latest Version',
       currentVersion: 'Current Version',
